@@ -1,0 +1,137 @@
+// The project as stored in Immich: a JSON object in the anchor asset's metadata. Whatever comes
+// back is checked and clamped here, so a hand-edited or older value can't break the editor.
+import { DEFAULT_AUDIO, IDENTITY_TRANSFORM, MAX_IMAGE_DURATION, MIN_CLIP, NEUTRAL_COLOR, canvasSize } from './defaults.ts';
+import { DEFAULT_FPS } from './frames.ts';
+import { PROJECT_VERSION, type AudioAdjust, type Canvas, type Clip, type ColorAdjust, type Crop, type Project, type Rotation, type Transform } from './types.ts';
+
+/** Metadata key on the anchor asset holding the project. */
+export const PROJECT_KEY = 'immich-video.project';
+/** Metadata key on a rendered video: which project it came from. */
+export const RENDER_KEY = 'immich-video.render';
+
+export interface RenderLink {
+  anchorAssetId: string;
+  /** When the render was made (ISO time), to tell whether the project changed since. */
+  renderedAt: string;
+  app: 'immich-video';
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
+const num = (v: unknown, fallback: number, min: number, max: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+const int = (v: unknown, fallback: number, min: number, max: number): number => Math.round(num(v, fallback, min, max));
+
+function parseCrop(v: unknown): Crop {
+  if (!isObj(v)) return { ...IDENTITY_TRANSFORM.crop };
+  const x = num(v.x, 0, 0, 1);
+  const y = num(v.y, 0, 0, 1);
+  // At least 1 % of the frame, and inside it.
+  const w = num(v.w, 1, 0.01, 1 - x);
+  const h = num(v.h, 1, 0.01, 1 - y);
+  if (w < 0.01 || h < 0.01) return { ...IDENTITY_TRANSFORM.crop };
+  return { x, y, w, h };
+}
+
+function parseTransform(v: unknown): Transform {
+  if (!isObj(v)) return { ...IDENTITY_TRANSFORM, crop: { ...IDENTITY_TRANSFORM.crop } };
+  const rotate = ([0, 90, 180, 270] as const).includes(v.rotate as Rotation) ? (v.rotate as Rotation) : 0;
+  return { crop: parseCrop(v.crop), rotate, straighten: num(v.straighten, 0, -45, 45), flipH: v.flipH === true };
+}
+
+function parseColor(v: unknown): ColorAdjust {
+  const o = isObj(v) ? v : {};
+  const out = { ...NEUTRAL_COLOR };
+  for (const key of Object.keys(out) as (keyof ColorAdjust)[]) {
+    out[key] = key === 'exposure' ? num(o[key], 0, -5, 5) : num(o[key], 0, -100, 100);
+  }
+  return out;
+}
+
+function parseAudio(v: unknown): AudioAdjust {
+  if (!isObj(v)) return { ...DEFAULT_AUDIO };
+  return {
+    volume: num(v.volume, 1, 0, 2),
+    muted: v.muted === true,
+    fadeIn: int(v.fadeIn, 0, 0, Number.MAX_SAFE_INTEGER),
+    fadeOut: int(v.fadeOut, 0, 0, Number.MAX_SAFE_INTEGER),
+  };
+}
+
+function parseClip(v: unknown): Clip | null {
+  if (!isObj(v) || typeof v.id !== 'string' || !v.id || typeof v.assetId !== 'string' || !UUID.test(v.assetId)) return null;
+  const kind = v.kind === 'image' ? 'image' : v.kind === 'video' ? 'video' : null;
+  if (!kind) return null;
+  const src = isObj(v.source) ? v.source : {};
+  const duration = kind === 'video' ? int(src.duration, 0, 0, Number.MAX_SAFE_INTEGER) : null;
+  if (duration !== null && duration < MIN_CLIP) return null;
+  const source = { duration, width: int(src.width, 1920, 1, 16384), height: int(src.height, 1080, 1, 16384) };
+  let start: number;
+  let end: number;
+  if (kind === 'image') {
+    start = 0;
+    end = int(v.out, MIN_CLIP, MIN_CLIP, MAX_IMAGE_DURATION);
+  } else {
+    start = int(v.in, 0, 0, duration! - MIN_CLIP);
+    end = int(v.out, duration!, start + MIN_CLIP, duration!);
+  }
+  const audio = parseAudio(v.audio);
+  const len = end - start;
+  audio.fadeIn = Math.min(audio.fadeIn, len);
+  audio.fadeOut = Math.min(audio.fadeOut, len - audio.fadeIn);
+  return {
+    id: v.id,
+    assetId: v.assetId.toLowerCase(),
+    kind,
+    source,
+    in: start,
+    out: end,
+    transform: parseTransform(v.transform),
+    color: parseColor(v.color),
+    audio,
+  };
+}
+
+function parseCanvas(v: unknown): Canvas {
+  const o = isObj(v) ? v : {};
+  const size = canvasSize(int(o.width, 1920, 2, 7680), int(o.height, 1080, 2, 7680), 7680);
+  // A frame rate is taken as a whole or not at all (1..240 fps from whole numbers).
+  const fps = isObj(o.fps) ? o.fps : {};
+  const valid =
+    Number.isInteger(fps.num) && Number.isInteger(fps.den) && (fps.num as number) > 0 && (fps.den as number) > 0 &&
+    (fps.num as number) / (fps.den as number) >= 1 && (fps.num as number) / (fps.den as number) <= 240;
+  return { ...size, fps: valid ? { num: fps.num as number, den: fps.den as number } : { ...DEFAULT_FPS } };
+}
+
+/** The stored project, checked; null when it isn't one this version can read. */
+export function parseProject(value: unknown): Project | null {
+  if (!isObj(value) || value.version !== PROJECT_VERSION) return null;
+  if (typeof value.anchorAssetId !== 'string' || !UUID.test(value.anchorAssetId)) return null;
+  const seen = new Set<string>();
+  const clips: Clip[] = [];
+  for (const raw of Array.isArray(value.clips) ? value.clips : []) {
+    const clip = parseClip(raw);
+    if (!clip || seen.has(clip.id)) continue;
+    seen.add(clip.id);
+    clips.push(clip);
+  }
+  return { version: PROJECT_VERSION, anchorAssetId: value.anchorAssetId.toLowerCase(), canvas: parseCanvas(value.canvas), clips };
+}
+
+/** The value to store (a plain JSON object; Immich's metadata values must be objects). */
+export function toStored(project: Project): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(project)) as Record<string, unknown>;
+}
+
+export function parseRenderLink(value: unknown): RenderLink | null {
+  if (!isObj(value) || value.app !== 'immich-video') return null;
+  if (typeof value.anchorAssetId !== 'string' || !UUID.test(value.anchorAssetId)) return null;
+  return { anchorAssetId: value.anchorAssetId.toLowerCase(), renderedAt: typeof value.renderedAt === 'string' ? value.renderedAt : '', app: 'immich-video' };
+}
+
+/** Every asset the project uses (the anchor first), for loading and for "missing" checks. */
+export function projectAssetIds(project: Project): string[] {
+  return [...new Set([project.anchorAssetId, ...project.clips.map((c) => c.assetId)])];
+}

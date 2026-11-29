@@ -1,0 +1,83 @@
+:root {
+  --bg: #111;
+  --panel: #1c1c1c;
+  --panel-2: #262626;
+  --line: #333;
+  --text: #eee;
+  --muted: #999;
+  --accent: #4f8cff;
+  --danger: #ff6b6b;
+  /* Smallest comfortable touch target. */
+  --hit: 44px;
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  /* No pull-to-refresh or rubber-banding while dragging on the timeline. */
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--bg);
+  /* No double-tap zoom or long-press callouts in the editor; gestures are ours. */
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  min-height: var(--hit);
+  min-width: var(--hit);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--panel-2);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+button.icon {
+  padding: 0;
+  background: transparent;
+}
+
+button.active {
+  color: var(--accent);
+}
+
+svg.mdi {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+  flex: none;
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@immich-video/render",
+  "private": true,
+  "type": "module",
+  "description": "WebGL2 frame renderer: crop, rotation, flip and colour of one clip frame. Works on a canvas (preview) and an OffscreenCanvas in a worker (export).",
+  "dependencies": {
+    "@immich-video/timeline": "*"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@immich-video/timeline",
+  "private": true,
+  "type": "module",
+  "description": "The project model and its editing operations. Pure: no DOM, no Immich calls.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

@@ -1,0 +1,64 @@
+# Architecture
+
+## Packages
+
+```
+apps/editor        Svelte 5 app served at /immich-video/ (touch-first UI)
+packages/kit       @immich-plugins/kit: shared plugin code (routes, selection, handoff, buttons,
+                   manifest). Will move to the immich-plugins repo; nothing video-specific here.
+packages/timeline  The project model and its operations. Pure TypeScript, heavily tested.
+packages/render    WebGL2 frame renderer (crop, rotation, flip, straighten, colour). The same
+                   shader for the preview and the export.
+packages/media     Capability probing, export codec choice, AAC config. Decode/encode/mux next.
+packages/inject    The script added to Immich's pages ("Edit video", "Make a video").
+deploy/            Dockerfile and nginx template.
+```
+
+## The project
+
+- **One magnetic track.** Clips sit end to end with no gaps. Moving or deleting a clip closes
+  the gap.
+- **Integer microseconds.** All times use them, which avoids float drift. Splits and trims snap
+  to the project's frame rate (`frames.ts`).
+- **Clips point to Immich asset ids, never to files.** A clip has an in point, an out point, a
+  transform, colour and audio settings. Photos are clips with a length of their own.
+- **Immutable operations.** Each operation in `ops.ts` returns a new project, so undo is a list
+  of projects (`apps/editor/src/lib/history.svelte.ts`). A slider drag counts as one undo step
+  (changes with the same key are merged).
+- **Stored in Immich.**
+  - The project is saved as JSON in the anchor asset's metadata (`immich-video.project`).
+  - `parseProject` checks and clamps everything it reads, so a stored value from another version
+    or a hand edit can't break the editor.
+  - A rendered video will carry `immich-video.render = { anchorAssetId }`, so its Edit button
+    opens the project.
+
+## Preview
+
+- **Playback:** two `<video>` elements play Immich's transcoded copy of each video
+  (`/api/assets/<id>/video/playback`). It is H.264 with rotation already applied, so it plays on
+  every device. One element shows the current clip while the other loads the next video clip,
+  so cuts don't stall.
+- **Drawing:** each frame goes through `FrameRenderer` (WebGL2) with the clip's look.
+- **Sound:** audio runs through WebAudio, one `GainNode` per element. It has to: iOS ignores
+  `HTMLMediaElement.volume`. The gain comes from `gainAt()`, the same function the export will
+  use.
+
+## Export (next)
+
+1. **Decode:** `VideoDecoder` reads the original from Immich, with the transcoded copy as the
+   fallback where the device can't decode the original (for example HEVC on some Android
+   devices).
+2. **Render:** the same `FrameRenderer`, on an `OffscreenCanvas` in a worker. Each result is
+   wrapped as `new VideoFrame(canvas)`.
+3. **Encode:** `VideoEncoder`, preferring hardware: H.264 by default, HEVC if chosen.
+4. **Audio:** decode, mix with `gainAt`, then `AudioEncoder` (AAC, or Opus where AAC is
+   missing). The AAC config is written by `aacLcAudioSpecificConfig` because of Safari's bad
+   description (WebKit bug 302253).
+5. **Mux:** Mediabunny writes the MP4 as a stream.
+6. **Output:** upload to Immich (stacked with the anchor, with its date, location and albums),
+   or download.
+
+Things the export has to get right on phones:
+- Keep only a few frames in flight; close every `VideoFrame` right away.
+- Hold a screen Wake Lock while exporting.
+- Tell the user that leaving the tab pauses the export on iOS.

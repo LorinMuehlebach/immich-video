@@ -1,0 +1,75 @@
+// Immich API for the editor: Immich's session cookie (the editor is served on Immich's own address),
+// or in development the API key the dev server adds (vite.config.ts).
+import {
+  getAssetInfo,
+  defaults,
+  getAssetMetadata,
+  searchAssets,
+  updateAssetMetadata,
+  type AssetResponseDto,
+} from '@immich/sdk';
+import { PROJECT_KEY, parseProject, toStored, type ClipAsset, type Project } from '@immich-video/timeline';
+
+export function initApi(): void {
+  // No API key: requests carry Immich's session cookie (same origin). The SDK's init() would set
+  // an x-api-key header even when empty.
+  defaults.baseUrl = '/api';
+}
+
+export const playbackUrl = (id: string): string => `/api/assets/${encodeURIComponent(id)}/video/playback`;
+export const originalUrl = (id: string): string => `/api/assets/${encodeURIComponent(id)}/original`;
+export const thumbnailUrl = (id: string, size: 'thumbnail' | 'preview' = 'thumbnail'): string =>
+  `/api/assets/${encodeURIComponent(id)}/thumbnail?size=${size}`;
+
+export interface AssetInfo extends ClipAsset {
+  fileName: string;
+  takenAt: string;
+}
+
+/** Immich's asset as something a clip can be made from; null for types the editor can't use. */
+export function toAssetInfo(a: AssetResponseDto): AssetInfo | null {
+  if (a.isTrashed || (a.type !== 'VIDEO' && a.type !== 'IMAGE')) return null;
+  return {
+    assetId: a.id.toLowerCase(),
+    kind: a.type === 'VIDEO' ? 'video' : 'image',
+    // Immich gives milliseconds; the timeline counts microseconds.
+    duration: a.duration != null ? Math.round(Number(a.duration) * 1000) : null,
+    width: a.width,
+    height: a.height,
+    fileName: a.originalFileName,
+    takenAt: a.localDateTime ?? a.fileCreatedAt,
+  };
+}
+
+export async function loadAsset(id: string): Promise<AssetInfo | null> {
+  return toAssetInfo(await getAssetInfo({ id }));
+}
+
+/** The project stored on `anchorId`, or null when it has none (or one this version can't read). */
+export async function loadProject(anchorId: string): Promise<Project | null> {
+  const items = await getAssetMetadata({ id: anchorId });
+  const item = items.find((i) => i.key === PROJECT_KEY);
+  return item ? parseProject(item.value) : null;
+}
+
+export async function saveProject(project: Project): Promise<void> {
+  await updateAssetMetadata({
+    id: project.anchorAssetId,
+    assetMetadataUpsertDto: { items: [{ key: PROJECT_KEY, value: toStored(project) }] },
+  });
+}
+
+/** Videos and photos taken within `days` of `around`, newest first: what the Add sheet offers. */
+export async function nearbyAssets(around: string, days = 3, size = 200): Promise<AssetInfo[]> {
+  const t = new Date(around).getTime();
+  const span = days * 24 * 3600 * 1000;
+  const res = await searchAssets({
+    metadataSearchDto: {
+      takenAfter: new Date(t - span).toISOString(),
+      takenBefore: new Date(t + span).toISOString(),
+      size,
+      withStacked: true,
+    },
+  });
+  return res.assets.items.map(toAssetInfo).filter((a): a is AssetInfo => a !== null);
+}

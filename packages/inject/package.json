@@ -1,0 +1,16 @@
+{
+  "name": "@immich-video/inject",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@immich-plugins/kit": "*",
+    "@immich-video/timeline": "*",
+    "@mdi/js": "7.4.47"
+  },
+  "exports": {
+    "./target": "./src/target.ts"
+  }
+}

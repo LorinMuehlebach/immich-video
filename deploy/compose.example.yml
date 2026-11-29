@@ -1,0 +1,37 @@
+# Add the immich-video service to the docker-compose.yml you run Immich with. Pick ONE of the two
+# setups below. (Once immich-plugins exists, it replaces both: one host container for all plugins.)
+
+services:
+  # --- Setup A: immich-video alone -------------------------------------------------------------
+  # immich-video takes Immich's port and passes everything else on to Immich. Remove the
+  # `ports:` lines of immich-server.
+  immich-video:
+    container_name: immich_video
+    image: ghcr.io/lorinmuehlebach/immich-video:latest
+    # To build it from a checkout instead:
+    # build:
+    #   context: /path/to/immich-video
+    #   dockerfile: deploy/Dockerfile
+    ports:
+      - '2283:80'
+    # environment:
+    #   IMMICH_URL: http://immich-server:2283   # where Immich is (this is the default)
+    depends_on:
+      - immich-server
+    restart: always
+
+  # --- Setup B: next to immich-raw -------------------------------------------------------------
+  # immich-video stays in front on Immich's port and passes everything else to immich-raw, which
+  # passes it to Immich. Each adds its own buttons. Remove the `ports:` lines of immich-raw (and of
+  # immich-server, already done for immich-raw).
+  #
+  # immich-video:
+  #   container_name: immich_video
+  #   image: ghcr.io/lorinmuehlebach/immich-video:latest
+  #   ports:
+  #     - '2283:80'
+  #   environment:
+  #     IMMICH_URL: http://immich-raw:80
+  #   depends_on:
+  #     - immich-raw
+  #   restart: always

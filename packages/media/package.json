@@ -1,0 +1,9 @@
+{
+  "name": "@immich-video/media",
+  "private": true,
+  "type": "module",
+  "description": "Browser media: capability probing, codec choice, decode/encode/mux for export.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

@@ -1,0 +1,84 @@
+# Local test stack: a throwaway Immich with immich-video, built from this checkout, in front.
+# Not for your photos: the login below is public.
+#
+#   docker compose -f deploy/local/compose.yml up -d --build    # start (or rebuild after changes)
+#   docker compose -f deploy/local/compose.yml logs seed        # the test videos' editor links
+#   docker compose -f deploy/local/compose.yml down -v          # remove it all
+#
+# Open http://localhost:8089 and log in as admin@example.com / video-editor-local.
+# Optional settings: LOCAL_PORT (8089), LOCAL_BIND (127.0.0.1; 0.0.0.0 for other devices).
+#
+# Immich's version and images are the same as immich-raw's demo (deploy/demo/compose.yml there).
+# Machine learning is left out.
+name: immich-video-local
+
+services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:v3.4.0
+    volumes:
+      - library:/data
+    environment:
+      DB_HOSTNAME: database
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_DATABASE_NAME: immich
+      REDIS_HOSTNAME: redis
+    depends_on:
+      redis:
+        condition: service_healthy
+      database:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+    healthcheck:
+      test: redis-cli ping | grep -q PONG || exit 1
+    restart: unless-stopped
+
+  database:
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_DB: immich
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    shm_size: 128mb
+    restart: unless-stopped
+
+  # The editor, in front of Immich as in the README's Setup A.
+  immich-video:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    image: immich-video:local
+    ports:
+      - target: 80
+        published: '${LOCAL_PORT:-8089}'
+        host_ip: '${LOCAL_BIND:-127.0.0.1}'
+    environment:
+      IMMICH_URL: http://immich-server:2283
+    depends_on:
+      - immich-server
+    restart: unless-stopped
+
+  # Runs once per start: the admin account and three generated test clips (album
+  # "immich-video samples"). Uploading the same clips again is a no-op (Immich deduplicates).
+  seed:
+    image: alpine:3.22
+    entrypoint: ['sh', '/seed.sh']
+    environment:
+      IMMICH_URL: http://immich-server:2283
+      LOCAL_PORT: ${LOCAL_PORT:-8089}
+    volumes:
+      - ./seed.sh:/seed.sh:ro
+    depends_on:
+      immich-server:
+        condition: service_healthy
+    restart: 'no'
+
+volumes:
+  library:
+  postgres:
