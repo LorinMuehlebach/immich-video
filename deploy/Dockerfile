@@ -4,6 +4,9 @@
 #   docker build -f deploy/Dockerfile -t immich-video .
 
 FROM --platform=$BUILDPLATFORM node:22-alpine AS build
+# plugin.json's version (the image workflow passes the release's; else the editor's package.json).
+ARG IMMICH_VIDEO_VERSION=
+ENV IMMICH_VIDEO_VERSION=$IMMICH_VIDEO_VERSION
 WORKDIR /src
 COPY . .
 RUN npm ci --no-audit --no-fund && npm run build

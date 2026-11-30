@@ -10,7 +10,10 @@ const BASE = `/${NAME}/`;
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../..');
 const injectJs = resolve(repoRoot, 'packages/inject/dist/inject.js');
-const version = (JSON.parse(readFileSync(resolve(here, 'package.json'), 'utf8')) as { version?: string }).version ?? '0.1.0';
+// The release, for the loader's status page: IMMICH_VIDEO_VERSION (the image workflow passes the
+// tag's version), else the editor's package.json.
+const version =
+  process.env.IMMICH_VIDEO_VERSION || ((JSON.parse(readFileSync(resolve(here, 'package.json'), 'utf8')) as { version?: string }).version ?? '0.1.0');
 
 /** The plugin manifest, read by immich-plugin-loader (immich-plugins: docs/plugin-contract.md). */
 const manifest = JSON.stringify(
