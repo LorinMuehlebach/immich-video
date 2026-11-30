@@ -98,9 +98,8 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
   Movie looks are built from those controls, not from third-party LUTs.
 - **Repo and install:** a separate repo, installed behind **immich-plugin-loader**
   (`/projects/immich-plugins`) next to immich-raw. The kit moved there (branch
-  `feature/plugin-loader`: `packages/kit` deleted, `@immich-frontend-plugins/kit` linked with
-  `file:../../../immich-plugins/packages/kit` until it is on npm; Docker images can't build
-  until then).
+  `feature/plugin-loader`: `packages/kit` deleted, `@immich-frontend-plugins/kit` ^0.1.0 from
+  npm).
 - **Install:** with the loader (`PLUGINS: immich-video=http://immich-video:80`); the standalone
   container (port 2283, pass-through to Immich) stays for one or two releases.
 - **Same stack as immich-raw:** Svelte 5, Vite 8, Vitest, `@immich/sdk` 3.4.0, `@mdi/js`,
