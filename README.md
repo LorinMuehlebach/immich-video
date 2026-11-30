@@ -48,13 +48,15 @@ Open `/immich-video/?probe` on a device to see what it can export.
 
 See [deploy/compose.example.yml](deploy/compose.example.yml). There are two setups:
 
-- **Alone:** the immich-video container takes Immich's port, serves the editor and passes
-  everything else to Immich, adding the button on the way.
-- **Next to immich-raw:** immich-video sits in front of immich-raw (`IMMICH_URL:
-  http://immich-raw:80`), so Immich's pages get both plugins' buttons.
+- **With immich-plugin-loader (recommended):** the
+  [immich-plugins](https://github.com/LorinMuehlebach/immich-plugins) loader takes Immich's port
+  and serves every plugin under its own path; immich-video is one entry in its `PLUGINS`. This
+  is also how immich-video runs next to immich-raw.
+- **Alone (until the next releases):** the immich-video container takes Immich's port, serves
+  the editor and passes everything else to Immich, adding the button on the way.
 
-A shared plugin host, **immich-plugins**, is planned to replace this chaining. Every plugin
-already follows the contract it will use: [docs/plugin-contract.md](docs/plugin-contract.md).
+The contract between plugins and the loader is
+[immich-plugins/docs/plugin-contract.md](https://github.com/LorinMuehlebach/immich-plugins/blob/main/docs/plugin-contract.md).
 
 ## Development
 

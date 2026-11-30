@@ -28,7 +28,8 @@ What to check:
 - [ ] Check whether Safari's AAC `decoderConfig.description` is still wrong (WebKit 302253).
 - [ ] Play a cut between two different videos on iOS: does it stall, and does the WebAudio gain
       apply?
-- [ ] Check that chaining immich-video → immich-raw → Immich adds both sets of buttons.
+- [x] ~~Check that chaining immich-video → immich-raw → Immich adds both sets of buttons.~~
+  Replaced by immich-plugin-loader: both plugins behind one loader, no chaining.
 
 ## Phase 2: export
 
@@ -64,4 +65,4 @@ What to check:
 - [ ] Import .cube LUTs (immich-raw has the code)
 - [ ] Texture / clarity / dehaze (need blurred passes)
 - [ ] Ken Burns pans on photos
-- [ ] Move `packages/kit` and the front container into **immich-plugins**
+- [x] Move `packages/kit` and the front container into **immich-plugins**

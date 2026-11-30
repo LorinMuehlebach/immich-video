@@ -12,9 +12,9 @@ const repoRoot = resolve(here, '../..');
 const injectJs = resolve(repoRoot, 'packages/inject/dist/inject.js');
 const version = (JSON.parse(readFileSync(resolve(here, 'package.json'), 'utf8')) as { version?: string }).version ?? '0.1.0';
 
-/** The plugin manifest (docs/plugin-contract.md), read by a plugin host such as immich-plugins. */
+/** The plugin manifest, read by immich-plugin-loader (immich-plugins: docs/plugin-contract.md). */
 const manifest = JSON.stringify(
-  { manifestVersion: 1, name: NAME, title: 'Video editor', version, inject: 'inject.js', immich: ['3.4'] },
+  { manifestVersion: 1, apiVersion: 1, name: NAME, title: 'Video editor', version, inject: 'inject.js', immich: ['3.4'], shortcut: { title: 'Video editor', url: '' } },
   null,
   2,
 );

@@ -1,5 +1,5 @@
-# immich-video container: the editor at /immich-video/, and a pass-through to Immich (or to
-# another front container such as immich-raw) that adds the "Edit video" button.
+# immich-video container: the editor at /immich-video/ (behind immich-plugin-loader), and, for the
+# standalone setup, a pass-through to Immich that adds the "Edit video" button.
 # Build from the repository root:
 #   docker build -f deploy/Dockerfile -t immich-video .
 
@@ -9,8 +9,7 @@ COPY . .
 RUN npm ci --no-audit --no-fund && npm run build
 
 FROM nginx:1.29-alpine
-# Where requests that aren't for the editor go: Immich itself, or immich-raw's container when
-# both run (http://immich-raw:80), so each adds its own buttons.
+# Standalone setup only: where requests that aren't for the editor go (Immich).
 ENV IMMICH_URL=http://immich-server:2283 \
     NGINX_ENVSUBST_FILTER=IMMICH_URL
 COPY deploy/nginx.conf.template /etc/nginx/templates/default.conf.template

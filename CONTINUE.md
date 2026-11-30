@@ -96,10 +96,13 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
   Immich); mixing = soundtrack volume + per-clip volume ("Original sound" sets all clips).
 - **Colour:** follow immich-raw (Lightroom's controls and ranges, OKLab bands and wheels).
   Movie looks are built from those controls, not from third-party LUTs.
-- **Repo and install:** a separate repo that installs easily next to immich-raw.
-  `packages/kit` (`@immich-plugins/kit`) will move to **immich-plugins**; keep video code out.
-- **Install today:** the immich-video container sits in front (port 2283) and passes requests
-  on to Immich, or to immich-raw's container (`IMMICH_URL=http://immich-raw:80`).
+- **Repo and install:** a separate repo, installed behind **immich-plugin-loader**
+  (`/projects/immich-plugins`) next to immich-raw. The kit moved there (branch
+  `feature/plugin-loader`: `packages/kit` deleted, `@immich-plugins/kit` linked with
+  `file:../../../immich-plugins/packages/kit` until it is on npm; Docker images can't build
+  until then).
+- **Install:** with the loader (`PLUGINS: immich-video=http://immich-video:80`); the standalone
+  container (port 2283, pass-through to Immich) stays for one or two releases.
 - **Same stack as immich-raw:** Svelte 5, Vite 8, Vitest, `@immich/sdk` 3.4.0, `@mdi/js`,
   Mediabunny 1.66.0 (pinned exact), AGPL-3.0.
 
@@ -152,6 +155,6 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
 - `docs/architecture.md`: packages, project model, preview, export.
 - `docs/roadmap.md`: the checklist.
 - `docs/development.md`: dev server, local stack, headless GPU, debugging exports.
-- `docs/plugin-contract.md`: what immich-plugins will rely on.
+- `docs/plugin-contract.md`: a link to the contract in immich-plugins.
 - The sibling repo `/projects/immich-raw`: the reference for the Immich API, saving, stacking,
   colour maths (`packages/pipeline/src/color/look.ts`, `shaders.ts`) and LUTs.

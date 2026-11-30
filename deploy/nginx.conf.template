@@ -3,10 +3,10 @@
 # - /immich-video/   the editor (static files), its inject.js and plugin.json
 # - everything else  passed to ${IMMICH_URL}, with the "Edit video" button script added to pages
 #
-# The pass-through can point at Immich or at another front container that does the same
-# (immich-raw): the pages then get both plugins' buttons. A plugin host (the planned
-# immich-plugins container) or your own reverse proxy can instead send only /immich-video/ here;
-# then the pass-through is simply never used. See docs/plugin-contract.md.
+# Behind immich-plugin-loader (the recommended setup) only /immich-video/ reaches this container
+# and the pass-through is never used. The pass-through keeps the standalone setup working during
+# the move to the loader and will be removed (immich-plugins docs/plan.md, phase 6). Chaining it
+# in front of another plugin's container is no longer needed: use the loader.
 
 # sub_filter can't rewrite compressed responses, so Immich's HTML pages are requested without
 # Accept-Encoding. Assets (/_app/) and API calls (/api/) keep compression.

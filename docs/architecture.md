@@ -4,13 +4,13 @@
 
 ```
 apps/editor        Svelte 5 app served at /immich-video/ (touch-first UI)
-packages/kit       @immich-plugins/kit: shared plugin code (routes, selection, handoff, buttons,
-                   manifest). Will move to the immich-plugins repo; nothing video-specific here.
 packages/timeline  The project model and its operations. Pure TypeScript, heavily tested.
 packages/render    WebGL2 frame renderer (crop, rotation, flip, straighten, colour). The same
                    shader for the preview and the export.
 packages/media     Capability probing, export codec choice, AAC config. Decode/encode/mux next.
-packages/inject    The script added to Immich's pages ("Edit video", "Make a video").
+packages/inject    The script added to Immich's pages ("Edit video", "Make a video"): one
+                   registerPlugin call. @immich-plugins/kit (from the immich-plugins repo)
+                   places the buttons.
 deploy/            Dockerfile and nginx template.
 ```
 

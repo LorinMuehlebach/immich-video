@@ -1,10 +1,23 @@
-# Add the immich-video service to the docker-compose.yml you run Immich with. Pick ONE of the two
-# setups below. (Once immich-plugins exists, it replaces both: one host container for all plugins.)
+# Add these services to the docker-compose.yml you run Immich with. Pick ONE of the two setups.
 
 services:
-  # --- Setup A: immich-video alone -------------------------------------------------------------
-  # immich-video takes Immich's port and passes everything else on to Immich. Remove the
-  # `ports:` lines of immich-server.
+  # --- Setup A: with immich-plugin-loader (recommended) -----------------------------------------
+  # The loader takes Immich's port and serves every plugin under its own path (immich-video at
+  # /immich-video/). Remove the `ports:` lines of immich-server. Other plugins (immich-raw) are
+  # more entries in PLUGINS. See https://github.com/LorinMuehlebach/immich-plugins.
+  immich-plugin-loader:
+    container_name: immich_plugin_loader
+    image: ghcr.io/lorinmuehlebach/immich-plugin-loader:latest
+    ports:
+      - '2283:80'
+    environment:
+      PLUGINS: immich-video=http://immich-video:80
+      # with immich-raw too:
+      # PLUGINS: immich-raw=http://immich-raw:80,immich-video=http://immich-video:80
+    depends_on:
+      - immich-server
+    restart: always
+
   immich-video:
     container_name: immich_video
     image: ghcr.io/lorinmuehlebach/immich-video:latest
@@ -12,18 +25,12 @@ services:
     # build:
     #   context: /path/to/immich-video
     #   dockerfile: deploy/Dockerfile
-    ports:
-      - '2283:80'
-    # environment:
-    #   IMMICH_URL: http://immich-server:2283   # where Immich is (this is the default)
-    depends_on:
-      - immich-server
+    # No ports: the loader reaches it on Docker's network.
     restart: always
 
-  # --- Setup B: next to immich-raw -------------------------------------------------------------
-  # immich-video stays in front on Immich's port and passes everything else to immich-raw, which
-  # passes it to Immich. Each adds its own buttons. Remove the `ports:` lines of immich-raw (and of
-  # immich-server, already done for immich-raw).
+  # --- Setup B: immich-video alone (until the next releases) ------------------------------------
+  # immich-video takes Immich's port and passes everything else on to Immich. Remove the `ports:`
+  # lines of immich-server, and leave out the loader above.
   #
   # immich-video:
   #   container_name: immich_video
@@ -31,7 +38,7 @@ services:
   #   ports:
   #     - '2283:80'
   #   environment:
-  #     IMMICH_URL: http://immich-raw:80
+  #     IMMICH_URL: http://immich-server:2283   # where Immich is (this is the default)
   #   depends_on:
-  #     - immich-raw
+  #     - immich-server
   #   restart: always

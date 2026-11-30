@@ -77,7 +77,8 @@ Mesa installed):
 ## Conventions
 
 - **Keep `packages/timeline` pure:** no DOM, no fetch. Every operation gets a test.
-- **Keep `packages/kit` free of anything video-specific.** It will move to immich-plugins.
+- **Shared plugin code lives in immich-plugins** (`@immich-plugins/kit`). Until kit 0.1 is on
+  npm it is linked from a checkout next to this one (`../immich-plugins`).
 - **Keep times in microseconds**, and convert only at the edges: `<video>.currentTime` and
   Immich's milliseconds.
 - **Touch first:**
