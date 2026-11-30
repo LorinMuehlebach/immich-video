@@ -1,8 +1,10 @@
 // One full-screen pass: geometry (placement, straighten, crop, flip, quarter turns) and then
-// colour (exposure, white balance, contrast, highlights/shadows, saturation).
-//
-// Colour works on the display-referred (sRGB) picture with a simple 2.2 gamma for the parts that
-// should be linear (exposure, white balance). Good enough for phone video; HDR sources are
+// colour, after immich-raw's order:
+//   linear light: exposure, white balance
+//   OKLab: vibrance, saturation, Color Mixer (per hue band)
+//   display (sRGB): the tone curve (contrast … blacks, parametric curve, fade), Color Grading
+//   then vignette and grain.
+// The CPU side (color.ts) turns the clip's settings into these uniforms. HDR sources are
 // tone-mapped by the browser before they reach the texture.
 
 export const VERTEX = /* glsl */ `#version 300 es
@@ -17,6 +19,7 @@ void main() {
 
 export const FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 out vec4 outColor;
 
@@ -29,12 +32,28 @@ uniform vec2 u_contentPx;  // cropped picture size in pixels (for an undistorted
 uniform bool u_flip;
 
 uniform float u_exposure;  // EV
-uniform float u_contrast;  // -1..1
-uniform float u_highlights;// -1..1
-uniform float u_shadows;   // -1..1
-uniform float u_saturation;// -1..1
-uniform float u_temperature;// -1..1
-uniform float u_tint;      // -1..1
+uniform bool u_balanced;
+uniform mat3 u_wb;         // linear sRGB white balance
+uniform vec2 u_presence;   // vibrance, saturation (-1..1)
+uniform bool u_mixer;
+uniform float u_bandHue[8];
+uniform float u_mixHue[8];
+uniform float u_mixSat[8];
+uniform float u_mixLum[8];
+uniform bool u_tone;
+uniform sampler2D u_toneTex; // 256 × 1: the display tone curve
+uniform bool u_grading;
+uniform vec2 u_gradeAB[4];   // shadows, midtones, highlights, global
+uniform vec4 u_gradeLum;
+uniform vec2 u_gradeShape;
+uniform float u_vignette;    // -1..1
+uniform float u_grain;       // 0..1
+uniform float u_grainCell;   // grain size in pixels
+uniform float u_seed;        // changes with the frame
+uniform float u_aspect;      // canvas width / height
+
+const float TAU = 6.28318530718;
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
 vec2 unrotate(vec2 r) {
   if (u_rotate == 90) return vec2(r.y, 1.0 - r.x);
@@ -43,7 +62,58 @@ vec2 unrotate(vec2 r) {
   return r;
 }
 
-float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+vec3 decodeSrgb(vec3 v) { return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }
+vec3 encodeSrgb(vec3 v) { return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }
+
+vec3 toOklab(vec3 c) {
+  vec3 lms = mat3(0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005) * c;
+  lms = sign(lms) * pow(abs(lms), vec3(1.0 / 3.0));
+  return mat3(0.2104542553, 1.9779984951, 0.0259040371, 0.7936177850, -2.4285922050, 0.7827717662, -0.0040720468, 0.4505937099, -0.8086757660) * lms;
+}
+vec3 fromOklab(vec3 lab) {
+  vec3 lms = mat3(1.0, 1.0, 1.0, 0.3963377774, -0.1055613458, -0.0894841775, 0.2158037573, -0.0638541728, -1.2914855480) * lab;
+  lms = lms * lms * lms;
+  return mat3(4.0767416621, -1.2684380046, -0.0041960863, -3.3077115913, 2.6097574011, -0.7034186147, 0.2309699292, -0.3413193965, 1.7076147010) * lms;
+}
+
+// A per-band setting at OKLab hue h: neighbouring bands blend smoothly (as in immich-raw).
+float bandValue(float v[8], float h) {
+  float h0 = u_bandHue[0];
+  float x = h0 + mod(h - h0, TAU);
+  for (int i = 0; i < 8; i++) {
+    float a = u_bandHue[i];
+    float b = i == 7 ? h0 + TAU : u_bandHue[i + 1];
+    if (x <= b) return mix(v[i], v[(i + 1) % 8], smoothstep(a, b, x));
+  }
+  return v[0];
+}
+
+float tone(float x) { return texture(u_toneTex, vec2(clamp(x, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0, 0.5)).r; }
+
+// Lightroom's Color Grading on display colours: shadow, midtone and highlight wheels weighted by
+// lightness, plus the global wheel. Pure black stays neutral.
+vec3 colorGrade(vec3 enc) {
+  vec3 lab = toOklab(decodeSrgb(enc));
+  float y = clamp(lab.x, 0.0, 1.0);
+  float p = u_gradeShape.x;
+  float t = y < p ? 0.5 * y / p : 0.5 + 0.5 * (y - p) / (1.0 - p);
+  float ws = pow(1.0 - t, u_gradeShape.y);
+  float wh = pow(t, u_gradeShape.y);
+  float wm = max(1.0 - ws - wh, 0.0);
+  float fade = smoothstep(0.0, 0.1, y);
+  lab.yz += (ws * u_gradeAB[0] + wm * u_gradeAB[1] + wh * u_gradeAB[2] + u_gradeAB[3]) * fade;
+  lab.x += dot(vec4(ws, wm, wh, 1.0), u_gradeLum) * fade;
+  return encodeSrgb(clamp(fromOklab(lab), 0.0, 1.0));
+}
+
+// pcg3d hash: uniform noise per pixel cell and frame.
+float noise(uvec3 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return float(v.x) / 4294967295.0;
+}
 
 void main() {
   vec2 p = (v_uv - u_place.xy) / u_place.zw;
@@ -61,21 +131,56 @@ void main() {
   vec2 uv = unrotate(r);
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { outColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
 
-  vec3 col = texture(u_tex, uv).rgb;
+  vec3 lin = decodeSrgb(texture(u_tex, uv).rgb);
 
-  // Linear-ish: exposure and white balance.
-  vec3 lin = pow(col, vec3(2.2));
+  // Linear light: exposure, then white balance with the brightness kept.
   lin *= exp2(u_exposure);
-  lin *= vec3(1.0 + 0.25 * u_temperature, 1.0 - 0.25 * u_tint, 1.0 - 0.25 * u_temperature);
-  col = pow(max(lin, vec3(0.0)), vec3(1.0 / 2.2));
+  if (u_balanced) {
+    vec3 w = u_wb * lin;
+    lin = w * (dot(lin, LUMA) / max(dot(w, LUMA), 1e-6));
+  }
 
-  // Display-referred: tone and saturation.
-  float l = clamp(luma(col), 0.0, 1.0);
-  col += u_shadows * 0.5 * (1.0 - l) * (1.0 - l) * (1.0 - l);
-  col += u_highlights * 0.5 * l * l * l;
-  col = (col - 0.5) * (1.0 + u_contrast) + 0.5;
-  col = mix(vec3(luma(col)), col, 1.0 + u_saturation);
+  // OKLab: vibrance, saturation and the Color Mixer.
+  if (u_presence != vec2(0.0) || u_mixer) {
+    vec3 lab = toOklab(max(lin, 0.0));
+    float C = length(lab.yz);
+    float rel = C / max(lab.x, 1e-4);
+    float hue = C > 1e-7 ? atan(lab.z, lab.y) : 0.0; // atan(0, 0) is undefined on some GPUs
+    float satGain = 1.0 + u_presence.y;
+    float vibGain = 1.0 + u_presence.x * (1.0 - smoothstep(0.02, 0.22, C)) * (u_presence.x > 0.0 ? 1.0 : 0.7);
+    lab.yz *= max(satGain * vibGain, 0.0);
+    if (u_mixer) {
+      // Near-neutral colours are left alone.
+      float cw = smoothstep(0.01, 0.08, rel);
+      float h2 = hue + bandValue(u_mixHue, hue) * cw;
+      float c2 = length(lab.yz) * max(1.0 + bandValue(u_mixSat, hue) * cw, 0.0);
+      lab.yz = c2 * vec2(cos(h2), sin(h2));
+      // Lightness and chroma scale together, so the colour keeps its saturation.
+      lab *= exp2(0.5 * bandValue(u_mixLum, hue) * smoothstep(0.02, 0.2, rel));
+    }
+    lin = fromOklab(lab);
+  }
 
-  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  // Display: tone curve, then Color Grading.
+  vec3 enc = encodeSrgb(clamp(lin, 0.0, 1.0));
+  if (u_tone) enc = vec3(tone(enc.r), tone(enc.g), tone(enc.b));
+  if (u_grading) enc = colorGrade(enc);
+
+  // Vignette over the output frame: darker (negative) or lighter (positive) towards the corners.
+  if (u_vignette != 0.0) {
+    vec2 d = (v_uv - 0.5) * vec2(u_aspect, 1.0);
+    float k = smoothstep(0.45, 1.0, length(d) / length(vec2(u_aspect, 1.0) * 0.5));
+    enc = u_vignette < 0.0 ? enc * (1.0 + 0.85 * u_vignette * k) : mix(enc, vec3(1.0), 0.75 * u_vignette * k);
+  }
+
+  // Film grain: strongest in the midtones, new every frame.
+  if (u_grain > 0.0) {
+    uvec3 cell = uvec3(uvec2(gl_FragCoord.xy / u_grainCell), uint(u_seed));
+    float n = noise(cell) + noise(cell + uvec3(7919u, 104729u, 31u)) - 1.0;
+    float l = dot(enc, LUMA);
+    enc += n * u_grain * 0.14 * (0.3 + 2.0 * l * (1.0 - l));
+  }
+
+  outColor = vec4(clamp(enc, 0.0, 1.0), 1.0);
 }
 `;
