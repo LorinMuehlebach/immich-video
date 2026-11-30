@@ -1,7 +1,7 @@
 <script lang="ts">
   // The timeline, built for thumbs:
   // - the playhead stays in the centre; swiping the strip under it scrubs (native scrolling, so
-  //   it has momentum on phones);
+  //   it has momentum on phones), and so does dragging it with the mouse;
   // - two fingers pinch to zoom (Ctrl/⌘ + wheel on desktop);
   // - tap a clip to select it; drag the selected clip's handles to trim it.
   import { clipLength, clipStarts, formatTime, projectDuration, type Clip, type Edge, type Micros, type Project, SECOND } from '@immich-video/timeline';
@@ -52,8 +52,11 @@
 
   // --- scrubbing: scroll position <-> time ---
 
+  // While a finger or the mouse is on the strip, or it is still scrolling from a swipe, the user
+  // owns the scroll position; otherwise it follows the playhead.
   let userScrolling = false;
   let pointersDown = 0;
+  let mouseDown = false;
   let scrollIdle: ReturnType<typeof setTimeout> | undefined;
   let settingScroll = false;
 
@@ -73,16 +76,55 @@
     }
     if (!userScrolling) return;
     onseek(clamp(scroller.scrollLeft / px, 0, duration));
-    clearTimeout(scrollIdle);
     // Momentum scrolling continues after the finger lifts; the user owns the scroll until it stops.
-    scrollIdle = setTimeout(() => {
-      if (pointersDown === 0) userScrolling = false;
-    }, 150);
+    releaseSoon();
   }
 
   function startUserScroll() {
     userScrolling = true;
     clearTimeout(scrollIdle);
+  }
+
+  /** Hands the scroll back to the playhead once nothing touches the strip and it stopped moving. */
+  function releaseSoon() {
+    clearTimeout(scrollIdle);
+    scrollIdle = setTimeout(() => {
+      if (pointersDown === 0 && !mouseDown) userScrolling = false;
+    }, 150);
+  }
+
+  // Mouse: drag the strip to scrub, like a finger swipe (touch scrolls natively).
+  let drag = $state<{ x: number; scrollLeft: number; moved: boolean } | null>(null);
+
+  function onMouseDown(e: PointerEvent) {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    mouseDown = true;
+    startUserScroll();
+    drag = { x: e.clientX, scrollLeft: scroller.scrollLeft, moved: false };
+  }
+
+  function onMouseMove(e: PointerEvent) {
+    if (!drag || e.pointerType !== 'mouse') return;
+    const dx = e.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) < 4) return; // a click, not a drag
+    drag.moved = true;
+    e.preventDefault();
+    scroller.scrollLeft = drag.scrollLeft - dx;
+  }
+
+  function onMouseUp(e: PointerEvent) {
+    if (e.pointerType !== 'mouse' || !mouseDown) return;
+    mouseDown = false;
+    releaseSoon();
+    if (!drag?.moved) {
+      drag = null;
+      return;
+    }
+    drag = null;
+    // The click that ends a drag doesn't select the clip under the mouse.
+    const swallow = (c: MouseEvent) => c.stopPropagation();
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
   }
 
   // --- pinch zoom (touch) and Ctrl+wheel (desktop) ---
@@ -109,10 +151,7 @@
   function onTouchEnd(e: TouchEvent) {
     pointersDown = e.touches.length;
     if (e.touches.length < 2) pinch = null;
-    if (pointersDown === 0) {
-      clearTimeout(scrollIdle);
-      scrollIdle = setTimeout(() => (userScrolling = false), 150);
-    }
+    if (pointersDown === 0) releaseSoon();
   }
 
   function onWheel(e: WheelEvent) {
@@ -122,8 +161,7 @@
       return;
     }
     startUserScroll();
-    clearTimeout(scrollIdle);
-    scrollIdle = setTimeout(() => (userScrolling = false), 150);
+    releaseSoon();
   }
 
   /** Zooms around the playhead (the centre), which stays on the same time. */
@@ -148,18 +186,19 @@
 
   // --- trim handles ---
 
-  let trim: { id: string; edge: Edge; startX: number; edgeTime: Micros; pointerId: number } | null = null;
+  let trim: { id: string; edge: Edge; startX: number; edgeTime: Micros; speed: number; pointerId: number } | null = null;
 
   function onHandleDown(e: PointerEvent, clip: Clip, edge: Edge) {
     e.stopPropagation();
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    trim = { id: clip.id, edge, startX: e.clientX, edgeTime: edge === 'start' ? clip.in : clip.out, pointerId: e.pointerId };
+    trim = { id: clip.id, edge, startX: e.clientX, edgeTime: edge === 'start' ? clip.in : clip.out, speed: clip.speed, pointerId: e.pointerId };
   }
 
   function onHandleMove(e: PointerEvent) {
     if (!trim || e.pointerId !== trim.pointerId) return;
-    ontrim(trim.id, trim.edge, trim.edgeTime + (e.clientX - trim.startX) / px);
+    // Pixels are timeline time; the clip's speed turns that into time in its source.
+    ontrim(trim.id, trim.edge, trim.edgeTime + ((e.clientX - trim.startX) / px) * trim.speed);
   }
 
   function onHandleUp(e: PointerEvent) {
@@ -180,13 +219,15 @@
   });
 </script>
 
+<svelte:window onpointermove={onMouseMove} onpointerup={onMouseUp} onpointercancel={onMouseUp} />
+
 <div class="timeline" bind:clientWidth={viewW}>
   <div
     class="scroller"
     class:playing
     role="slider"
     tabindex="-1"
-    aria-label="Timeline: swipe to move the playhead, pinch to zoom"
+    aria-label="Timeline: swipe or drag to move the playhead, pinch to zoom"
     aria-valuemin={0}
     aria-valuemax={duration}
     aria-valuenow={time}
@@ -196,9 +237,8 @@
     ontouchstart={onTouchStart}
     ontouchend={onTouchEnd}
     ontouchcancel={onTouchEnd}
-    onpointerdown={(e) => {
-      if (e.pointerType === 'mouse') startUserScroll();
-    }}
+    class:dragging={drag?.moved}
+    onpointerdown={onMouseDown}
   >
     <div class="track" style:width="{duration * px + viewW}px">
       <div class="ruler">
@@ -222,7 +262,9 @@
           onclick={() => onselect(clip.id)}
           onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && onselect(clip.id)}
         >
-          {#if clip.audio.muted && clip.kind === 'video'}<span class="badge">muted</span>{/if}
+          {#if (clip.audio.muted && clip.kind === 'video') || clip.speed !== 1}
+            <span class="badge">{[clip.speed !== 1 ? `${clip.speed}×` : '', clip.audio.muted && clip.kind === 'video' ? 'muted' : ''].filter(Boolean).join(' · ')}</span>
+          {/if}
           {#if selected}
             <div
               class="handle start"
@@ -268,6 +310,11 @@
     touch-action: pan-x;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
+    cursor: grab;
+    user-select: none;
+  }
+  .scroller.dragging {
+    cursor: grabbing;
   }
   .scroller::-webkit-scrollbar {
     display: none;

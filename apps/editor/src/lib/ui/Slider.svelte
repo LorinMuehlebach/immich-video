@@ -8,6 +8,7 @@
     step = 1,
     reset = 0,
     format = (v: number) => String(Math.round(v)),
+    track,
     oninput,
   }: {
     label: string;
@@ -17,6 +18,8 @@
     step?: number;
     reset?: number;
     format?: (v: number) => string;
+    /** A CSS background shown as a strip under the slider (hue, temperature …). */
+    track?: string;
     oninput: (v: number) => void;
   } = $props();
 
@@ -34,6 +37,7 @@
     <span class="value" class:changed={value !== reset}>{format(value)}</span>
   </button>
   <input type="range" {min} {max} {step} {value} oninput={(e) => oninput(Number(e.currentTarget.value))} aria-label={label} />
+  {#if track}<div class="track" style:background={track}></div>{/if}
 </div>
 
 <style>
@@ -59,6 +63,12 @@
     margin: 0;
     accent-color: var(--accent);
     touch-action: pan-y;
+  }
+  .track {
+    height: 4px;
+    margin: -10px 13px 8px;
+    border-radius: 2px;
+    pointer-events: none;
   }
   input[type='range']::-webkit-slider-thumb {
     width: 26px;

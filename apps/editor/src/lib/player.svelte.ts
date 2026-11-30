@@ -5,13 +5,25 @@
 // <img> elements. Each frame is drawn through the WebGL renderer with the clip's look.
 //
 // Sound goes through WebAudio (iOS ignores HTMLMediaElement.volume), with one GainNode per
-// video element set from the same gain curve the export uses.
-import { gainAt, locate, projectDuration, type Clip, type Location, type Micros, type Project, SECOND } from '@immich-video/timeline';
+// video element set from the same gain curve the export uses. The soundtrack plays in an <audio>
+// element with its own GainNode, kept in step with the playhead.
+import {
+  clipLength,
+  gainAt,
+  locate,
+  offsetOf,
+  projectDuration,
+  soundtrackGainAt,
+  soundtrackLength,
+  soundtrackTime,
+  sourceAt,
+  type Clip, type Location, type Micros, type Project, SECOND } from '@immich-video/timeline';
 import { playbackUrl, thumbnailUrl } from './api.ts';
 
 export interface PlayerElements {
   videos: [HTMLVideoElement, HTMLVideoElement];
   image: HTMLImageElement;
+  music: HTMLAudioElement;
 }
 
 /** What should be on screen now: the element and the clip whose look applies. */
@@ -23,6 +35,10 @@ export interface Frame {
 }
 
 const END_SLACK: Micros = 20_000;
+/** Seconds: closer than this to the target counts as there (well under a frame at 240 fps). */
+const SEEK_EPSILON = 0.001;
+/** Seconds the soundtrack may drift from the playhead while playing before it is put back. */
+const MUSIC_DRIFT = 0.2;
 
 export class Player {
   time = $state<Micros>(0);
@@ -37,6 +53,10 @@ export class Player {
   #lastWall = 0;
   #audio: AudioContext | null = null;
   #gains: GainNode[] = [];
+  /** Per video element: where to seek once its current seek finished (scrubbing outruns seeks). */
+  #pendingSeek: (number | null)[] = [null, null];
+  #musicUrl: string | null = null;
+  #musicGain: GainNode | null = null;
 
   constructor(project: () => Project) {
     this.#project = project;
@@ -49,27 +69,43 @@ export class Player {
   attach(els: PlayerElements): () => void {
     this.#els = els;
     const redraw = () => this.tick++;
+    const seeked = (e: Event) => {
+      const i = els.videos.indexOf(e.target as HTMLVideoElement);
+      const next = this.#pendingSeek[i];
+      this.#pendingSeek[i] = null;
+      if (next != null && Math.abs(els.videos[i]!.currentTime - next) > SEEK_EPSILON) els.videos[i]!.currentTime = next;
+      this.tick++;
+    };
     for (const v of els.videos) {
       v.playsInline = true;
       v.preload = 'auto';
       v.crossOrigin = 'use-credentials';
-      v.addEventListener('seeked', redraw);
+      v.addEventListener('seeked', seeked);
       v.addEventListener('loadeddata', redraw);
     }
     els.image.addEventListener('load', redraw);
+    els.music.preload = 'auto';
     this.seek(this.time);
     return () => {
       this.pause();
       for (const v of els.videos) {
-        v.removeEventListener('seeked', redraw);
+        v.removeEventListener('seeked', seeked);
         v.removeEventListener('loadeddata', redraw);
         v.removeAttribute('src');
         v.load();
       }
       els.image.removeEventListener('load', redraw);
+      els.music.pause();
+      els.music.removeAttribute('src');
+      els.music.load();
       void this.#audio?.close();
       this.#els = null;
     };
+  }
+
+  /** There is a clip at the playhead (false only before anything loaded or with no clips). */
+  hasClip(): boolean {
+    return this.#loc !== null;
   }
 
   /** The source and clip to draw now, or null between clips / while nothing is loaded. */
@@ -90,7 +126,15 @@ export class Player {
     const end = this.duration;
     this.time = Math.max(0, Math.min(t, end));
     this.#show(Math.min(this.time, Math.max(0, end - 1)), true);
+    this.#syncMusic(true);
     this.tick++;
+  }
+
+  /** The soundtrack's audio file (an object URL), or null when the project's isn't at hand. */
+  setMusic(url: string | null): void {
+    if (url === this.#musicUrl) return;
+    this.#musicUrl = url;
+    this.#syncMusic(true);
   }
 
   /** Call after the project changed (edit, undo): re-shows the current time. */
@@ -109,6 +153,7 @@ export class Player {
     this.#ensureAudio();
     this.playing = true;
     this.#startCurrent();
+    this.#syncMusic(true);
     this.#lastWall = performance.now();
     const loop = (now: number) => {
       if (!this.playing) return;
@@ -122,9 +167,36 @@ export class Player {
     this.playing = false;
     cancelAnimationFrame(this.#raf);
     for (const v of this.#els?.videos ?? []) v.pause();
+    this.#els?.music.pause();
   }
 
   // --- internals ---
+
+  /**
+   * Puts the soundtrack where the playhead is: plays it while the project plays and the song
+   * lasts, keeps it within MUSIC_DRIFT (or exactly after a seek), and sets its gain.
+   */
+  #syncMusic(exact: boolean): void {
+    const m = this.#els?.music;
+    if (!m) return;
+    const project = this.#project();
+    const st = project.soundtrack;
+    if (!st || !this.#musicUrl) {
+      if (!m.paused) m.pause();
+      return;
+    }
+    if (m.getAttribute('src') !== this.#musicUrl) m.src = this.#musicUrl;
+    const ctx = this.#audio;
+    if (ctx && this.#musicGain) this.#musicGain.gain.setTargetAtTime(soundtrackGainAt(project, this.time), ctx.currentTime, 0.01);
+    if (this.time >= soundtrackLength(project)) {
+      if (!m.paused) m.pause();
+      return;
+    }
+    const target = soundtrackTime(st, this.time) / SECOND;
+    if (Math.abs(m.currentTime - target) > (exact ? 0.05 : MUSIC_DRIFT)) m.currentTime = target;
+    if (this.playing && m.paused) void m.play().catch(() => {});
+    else if (!this.playing && !m.paused) m.pause();
+  }
 
   /** Shows the clip at `t`: loads its source, seeks it, and preloads the next video clip. */
   #show(t: Micros, exact: boolean): void {
@@ -148,11 +220,24 @@ export class Player {
       }
       const v = els.videos[this.#active]!;
       if (v.getAttribute('src') !== url) v.src = url;
+      setRate(v, clip.speed);
       const target = sourceTime / SECOND;
-      if (exact || Math.abs(v.currentTime - target) > 0.25) v.currentTime = target;
+      // Only seek when the picture would change: an edit that keeps the playhead's frame (a
+      // colour change, say) must not make the element seek and drop its frame.
+      if (Math.abs(v.currentTime - target) > (exact ? SEEK_EPSILON : 0.25)) this.#seekTo(this.#active, target);
     }
     this.#preloadNext(project, loc);
     this.#applyGain();
+  }
+
+  /** Seeks video `i`, or, while it is still seeking, queues the target for when it's done. */
+  #seekTo(i: number, target: number): void {
+    const v = this.#els!.videos[i]!;
+    if (v.seeking) this.#pendingSeek[i] = target;
+    else {
+      this.#pendingSeek[i] = null;
+      v.currentTime = target;
+    }
   }
 
   #preloadNext(project: Project, loc: Location): void {
@@ -164,8 +249,9 @@ export class Player {
     if (url === current) return; // same asset: the active element continues
     const spare = els.videos[1 - this.#active]!;
     if (spare.getAttribute('src') !== url) spare.src = url;
+    setRate(spare, next.speed);
     const at = next.in / SECOND;
-    if (Math.abs(spare.currentTime - at) > 0.05) spare.currentTime = at;
+    if (Math.abs(spare.currentTime - at) > 0.05) this.#seekTo(1 - this.#active, at);
   }
 
   #startCurrent(): void {
@@ -182,11 +268,11 @@ export class Player {
       this.pause();
       return;
     }
-    const end = loc.start + (loc.clip.out - loc.clip.in);
+    const end = loc.start + clipLength(loc.clip);
     let t: Micros;
     if (loc.clip.kind === 'video') {
       const v = this.#els!.videos[this.#active]!;
-      t = loc.start + (v.currentTime * SECOND - loc.clip.in);
+      t = loc.start + offsetOf(loc.clip, v.currentTime * SECOND);
       if (v.ended) t = end;
     } else {
       t = this.time + wall;
@@ -203,9 +289,10 @@ export class Player {
       this.#startCurrent();
     } else {
       this.time = Math.max(loc.start, t);
-      this.#loc = { ...loc, offset: this.time - loc.start, sourceTime: loc.clip.in + (this.time - loc.start) };
+      this.#loc = { ...loc, offset: this.time - loc.start, sourceTime: sourceAt(loc.clip, this.time - loc.start) };
       this.#applyGain();
     }
+    this.#syncMusic(false);
     this.tick++;
   }
 
@@ -221,6 +308,8 @@ export class Player {
           ctx.createMediaElementSource(v).connect(gain).connect(ctx.destination);
           return gain;
         });
+        this.#musicGain = ctx.createGain();
+        ctx.createMediaElementSource(els.music).connect(this.#musicGain).connect(ctx.destination);
         this.#audio = ctx;
       } catch (e) {
         console.warn('immich-video: no WebAudio, preview plays at full volume', e);
@@ -236,4 +325,11 @@ export class Player {
     const gain = this.#loc.clip.kind === 'video' ? gainAt(this.#loc.clip, this.#loc.offset) : 0;
     this.#gains.forEach((g, i) => g.gain.setTargetAtTime(i === this.#active ? gain : 0, ctx.currentTime, 0.01));
   }
+}
+
+/** Plays `v` at a clip's speed, keeping the pitch of its sound (no chipmunk voices). */
+function setRate(v: HTMLVideoElement, speed: number): void {
+  v.preservesPitch = true;
+  if (v.playbackRate !== speed) v.playbackRate = speed;
+  if (v.defaultPlaybackRate !== speed) v.defaultPlaybackRate = speed;
 }

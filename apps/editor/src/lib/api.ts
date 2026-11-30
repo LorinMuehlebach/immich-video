@@ -18,7 +18,7 @@ export function initApi(): void {
 
 export const playbackUrl = (id: string): string => `/api/assets/${encodeURIComponent(id)}/video/playback`;
 export const originalUrl = (id: string): string => `/api/assets/${encodeURIComponent(id)}/original`;
-export const thumbnailUrl = (id: string, size: 'thumbnail' | 'preview' = 'thumbnail'): string =>
+export const thumbnailUrl = (id: string, size: 'thumbnail' | 'preview' | 'fullsize' = 'thumbnail'): string =>
   `/api/assets/${encodeURIComponent(id)}/thumbnail?size=${size}`;
 
 export interface AssetInfo extends ClipAsset {

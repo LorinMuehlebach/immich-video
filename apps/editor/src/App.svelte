@@ -8,18 +8,22 @@
     newClip,
     removeClip,
     snapToFrame,
+    setSoundtrack,
     splitAt,
+    stepFrames,
     trimClip,
     type Edge,
     type Micros,
     type Project,
+    SECOND,
   } from '@immich-video/timeline';
   import { untrack } from 'svelte';
-  import { mdiClose, mdiContentSave, mdiContentSaveCheck, mdiPause, mdiPlay, mdiPlus, mdiRedo, mdiScissorsCutting, mdiUndo } from '@mdi/js';
+  import { mdiClose, mdiContentSave, mdiContentSaveCheck, mdiExport, mdiPause, mdiPlay, mdiPlus, mdiRedo, mdiScissorsCutting, mdiStepBackward, mdiStepForward, mdiUndo } from '@mdi/js';
   import { saveProject, type AssetInfo } from './lib/api.ts';
   import { History } from './lib/history.svelte.ts';
   import { newId } from './lib/id.ts';
   import { OpenError, open, type Opened } from './lib/open.ts';
+  import { MusicFile } from './lib/music.svelte.ts';
   import { Player } from './lib/player.svelte.ts';
   import AddSheet from './lib/ui/AddSheet.svelte';
   import Icon from './lib/ui/Icon.svelte';
@@ -31,8 +35,10 @@
   let loadError = $state('');
   let history = $state<History | null>(null);
   let player = $state<Player | null>(null);
+  let music = $state<MusicFile | null>(null);
   let selectedId = $state<string | null>(null);
   let adding = $state(false);
+  let exporting = $state(false);
   let saving = $state(false);
   let toast = $state('');
 
@@ -43,6 +49,9 @@
       const h = new History(o.project, o.saved);
       history = h;
       player = new Player(() => h.current);
+      const m = new MusicFile(o.project.anchorAssetId);
+      music = m;
+      void m.restore(o.project.soundtrack);
       selectedId = o.project.clips[0]?.id ?? null;
       // A project from a selection lives on its anchor from now on (reload opens the same).
       if (params.has('new')) replaceUrl({ asset: o.anchor.assetId, return: o.returnPath });
@@ -66,6 +75,25 @@
     void project;
     untrack(() => player?.refresh());
   });
+
+  // The soundtrack plays when its file is at hand: picked here, or found in this browser.
+  const musicReady = $derived(!!music && !!project && music.matches(project.soundtrack));
+  $effect(() => {
+    player?.setMusic(project?.soundtrack && musicReady ? (music?.current?.url ?? null) : null);
+  });
+
+  async function pickMusic(file: File) {
+    if (!music || !history) return;
+    try {
+      const info = await music.use(file);
+      const current = history.current;
+      // Picking the same song again (on another device) keeps its settings.
+      const same = current.soundtrack && current.soundtrack.name === info.name && current.soundtrack.size === info.size;
+      if (!same) commit(setSoundtrack(current, info));
+    } catch (e) {
+      flash(`Can’t use this file: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   // A deleted selection falls back to the clip under the playhead.
   $effect(() => {
@@ -141,19 +169,29 @@
     location.assign(opened?.returnPath ?? '/');
   }
 
+  /** Pauses and moves the playhead `n` whole frames of the project's frame rate. */
+  function stepFrame(n: number) {
+    if (!player || !project) return;
+    player.pause();
+    player.seek(stepFrames(player.time, n, project.canvas.fps));
+  }
+
   function onKey(e: KeyboardEvent) {
     if (!history || !player || !project) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     const mod = e.ctrlKey || e.metaKey;
-    const frame = frameDuration(project.canvas.fps);
     if (mod && e.key.toLowerCase() === 'z') history[e.shiftKey ? 'redo' : 'undo']();
     else if (mod && e.key.toLowerCase() === 'y') history.redo();
     else if (mod && e.key.toLowerCase() === 's') void save();
     else if (mod) return;
     else if (e.key === ' ' || e.key === 'k') player.toggle();
     else if (e.key === 's') split();
-    else if (e.key === 'ArrowLeft') player.seek(player.time - (e.shiftKey ? 1_000_000 : frame));
-    else if (e.key === 'ArrowRight') player.seek(player.time + (e.shiftKey ? 1_000_000 : frame));
+    else if (e.key === 'ArrowLeft' && e.shiftKey) player.seek(player.time - SECOND);
+    else if (e.key === 'ArrowRight' && e.shiftKey) player.seek(player.time + SECOND);
+    else if (e.key === 'ArrowLeft') stepFrame(-1);
+    else if (e.key === 'ArrowRight') stepFrame(1);
+    else if (e.key === ',') stepFrame(-1);
+    else if (e.key === '.') stepFrame(1);
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && project.clips.length > 1) commit(removeClip(project, selectedId));
     else return;
     e.preventDefault();
@@ -184,37 +222,61 @@
         <Icon path={history.dirty ? mdiContentSave : mdiContentSaveCheck} />
         <span>{saving ? 'Saving…' : history.dirty ? 'Save' : 'Saved'}</span>
       </button>
+      <button class="primary" onclick={() => { player?.pause(); exporting = true; }} aria-label="Export" title="Export the video">
+        <Icon path={mdiExport} /><span class="wide">Export</span>
+      </button>
     </header>
 
-    <Preview {player} {project} />
+    <main class="stage">
+      <Preview {player} {project} />
 
-    <div class="transport">
-      <button class="icon" onclick={() => (adding = true)} aria-label="Add clips"><Icon path={mdiPlus} /></button>
-      <span class="time">{formatTime(player.time)} / {formatTime(player.duration)}</span>
-      <button class="play" onclick={() => player?.toggle()} aria-label={player.playing ? 'Pause' : 'Play'}>
-        <Icon path={player.playing ? mdiPause : mdiPlay} size={32} />
-      </button>
-      <span class="time"></span>
-      <button class="icon" onclick={split} aria-label="Split at playhead"><Icon path={mdiScissorsCutting} /></button>
-    </div>
+      <div class="transport">
+        <button class="icon" onclick={() => (adding = true)} aria-label="Add clips"><Icon path={mdiPlus} /></button>
+        <span class="time">{formatTime(player.time, 2)} / {formatTime(player.duration)}</span>
+        <button class="icon" onclick={() => stepFrame(-1)} aria-label="Previous frame" title="Previous frame (←)"><Icon path={mdiStepBackward} /></button>
+        <button class="play" onclick={() => player?.toggle()} aria-label={player.playing ? 'Pause' : 'Play'}>
+          <Icon path={player.playing ? mdiPause : mdiPlay} size={32} />
+        </button>
+        <button class="icon" onclick={() => stepFrame(1)} aria-label="Next frame" title="Next frame (→)"><Icon path={mdiStepForward} /></button>
+        <span class="time"></span>
+        <button class="icon" onclick={split} aria-label="Split at playhead"><Icon path={mdiScissorsCutting} /></button>
+      </div>
 
-    <Timeline
-      {project}
-      time={player.time}
-      playing={player.playing}
-      {selectedId}
-      onseek={(t) => {
-        player?.pause();
-        player?.seek(t);
-      }}
-      onselect={(id) => (selectedId = id)}
-      ontrim={trim}
-      ontrimend={() => {}}
-    />
+      <Timeline
+        {project}
+        time={player.time}
+        playing={player.playing}
+        {selectedId}
+        onseek={(t) => {
+          player?.pause();
+          player?.seek(t);
+        }}
+        onselect={(id) => (selectedId = id)}
+        ontrim={trim}
+        ontrimend={() => {}}
+      />
+    </main>
 
-    <ToolPanel {project} {selectedId} onchange={commit} />
+    <aside class="side">
+      <ToolPanel {project} {selectedId} onchange={commit} {musicReady} onpickmusic={pickMusic} />
+    </aside>
   </div>
 
+  {#if exporting}
+    <!-- Loaded when first opened: the encoder library is most of the editor's code. -->
+    {#await import('./lib/ui/ExportSheet.svelte') then { default: ExportSheet }}
+      <ExportSheet
+        {project}
+        anchorName={opened.anchor.fileName}
+        music={async () => (musicReady ? ((await music?.blob()) ?? null) : null)}
+        onsaved={() => {
+          // The export is made from what is on screen: store that project too, so they match.
+          if (history?.dirty) void save();
+        }}
+        onclose={() => (exporting = false)}
+      />
+    {/await}
+  {/if}
   {#if adding}
     <AddSheet around={opened.anchor.takenAt} onadd={add} onclose={() => (adding = false)} />
   {/if}
@@ -231,12 +293,50 @@
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
   }
+  /* Phones: one column (the picture, transport, timeline, then the tools). Laptops and tablets
+     held sideways: the tools in a column on the right, only the timeline under the picture. */
+  .stage,
+  .side {
+    display: contents;
+  }
+  @media (min-width: 900px) and (orientation: landscape) {
+    .editor {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 420px);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+    .top {
+      grid-column: 1 / -1;
+    }
+    .stage {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+    }
+    .side {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border-left: 1px solid var(--line);
+      background: var(--panel);
+    }
+  }
   .top {
     display: flex;
     align-items: center;
     gap: 4px;
     padding: 4px 8px;
     background: var(--panel);
+  }
+  /* The Export button's label shows where there is room for it. */
+  .wide {
+    display: none;
+  }
+  @media (min-width: 600px) {
+    .wide {
+      display: inline;
+    }
   }
   .title {
     flex: 1;
@@ -249,7 +349,7 @@
   }
   .transport {
     display: grid;
-    grid-template-columns: var(--hit) 1fr auto 1fr var(--hit);
+    grid-template-columns: var(--hit) 1fr var(--hit) auto var(--hit) 1fr var(--hit);
     align-items: center;
     gap: 8px;
     padding: 4px 8px;

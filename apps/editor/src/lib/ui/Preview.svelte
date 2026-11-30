@@ -13,6 +13,7 @@
   let v0: HTMLVideoElement;
   let v1: HTMLVideoElement;
   let img: HTMLImageElement;
+  let music: HTMLAudioElement;
   let boxW = $state(0);
   let boxH = $state(0);
   let error = $state('');
@@ -28,7 +29,7 @@
       error = e instanceof Error ? e.message : String(e);
     }
     // untrack: attach() reads the player's time; this effect must run once, not on every frame.
-    const detach = untrack(() => player.attach({ videos: [v0, v1], image: img }));
+    const detach = untrack(() => player.attach({ videos: [v0, v1], image: img, music }));
     return () => {
       detach();
       renderer = null;
@@ -41,9 +42,20 @@
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.resize(Math.max(2, Math.round(fit.w * dpr)), Math.max(2, Math.round(fit.h * dpr)));
     const f = player.frame();
-    if (!f) renderer.clear();
-    else renderer.draw(f.source, f.width, f.height, f.clip, aspect);
+    if (f) {
+      renderer.draw(f.source, f.width, f.height, f.clip, aspect, player.time / 1e6);
+      shownClipId = f.clip.id;
+      return;
+    }
+    // No frame right now: the video is seeking (scrubbing, or the start of a clip loading).
+    // Keep the last frame, with its clip's current look so edits still show, rather than black.
+    // Black only when that clip is gone or nothing was shown yet.
+    const shown = project.clips.find((c) => c.id === shownClipId);
+    if (!shown || !player.hasClip() || !renderer.redraw(shown, aspect, player.time / 1e6)) renderer.clear();
   }
+
+  /** The clip the frame in the renderer's texture belongs to. */
+  let shownClipId: string | null = null;
 
   $effect(() => {
     // Redraw on a new frame, an edit, or a size change.
@@ -64,6 +76,7 @@
   <!-- svelte-ignore a11y_media_has_caption -->
   <video bind:this={v1}></video>
   <img bind:this={img} alt="" />
+  <audio bind:this={music}></audio>
 </div>
 
 <style>
