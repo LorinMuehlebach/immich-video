@@ -9,8 +9,8 @@ happens in your browser, and the result goes back into Immich.
 It's an unofficial add-on: a small web app you run next to your own Immich. It isn't affiliated
 with Immich.
 
-> **Status: early development.** The editor opens projects, previews, edits and saves them.
-> Exporting (rendering an MP4 to Immich or downloading it) is the next milestone: see
+> **Status: early release (0.1).** The editor opens projects, previews, edits and saves them, and
+> exports an MP4 into Immich or as a download. Device tests on iOS are still open: see
 > [docs/roadmap.md](docs/roadmap.md).
 
 ## How it works
@@ -23,8 +23,12 @@ with Immich.
 - **Simple editing:**
   - split, trim and reorder clips on one timeline;
   - crop (with aspect presets), rotate, flip and straighten;
-  - brightness, contrast, highlights, shadows, saturation, temperature and tint;
-  - per-clip volume, mute, and fades.
+  - colour like immich-raw (Basic, Tone Curve, Color Mixer, Color Grading, Effects), movie looks
+    and your own `.cube` LUTs;
+  - speed changes, and transitions between clips (dissolve, dip to black or white);
+  - per-clip volume, mute and fades, and soundtracks from the device on their own lanes.
+- **Export:** an MP4 saved into Immich (stacked with the video you started from, with its date,
+  location and albums) or downloaded.
 - **Touch first:**
   - the playhead stays in the middle and you swipe the timeline under it;
   - pinch to zoom the timeline;
@@ -32,7 +36,7 @@ with Immich.
   - double-tap a slider's label to reset it.
 - **Fast on phones:**
   - the preview plays through hardware video decoding with a WebGL pass for the look;
-  - export will use WebCodecs hardware encoders.
+  - export uses the browser's hardware encoders (WebCodecs). That needs HTTPS (or `localhost`).
 
 ### Supported browsers
 
