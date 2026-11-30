@@ -2,7 +2,7 @@
 // a canvas with the clip's crop, rotation and colour.
 import { effectiveColor, type ColorAdjust, type Transform } from '@immich-video/timeline';
 import { colorUniforms, type ColorUniforms } from './color.ts';
-import { placement, rotatedSize } from './geometry.ts';
+import { placement, rotatedSize, straightenZoom } from './geometry.ts';
 import { FRAGMENT, VERTEX } from './shaders.ts';
 
 export type FrameSource = TexImageSource;
@@ -149,6 +149,7 @@ export class FrameRenderer {
     gl.uniform4f(u('crop'), t.crop.x, t.crop.y, t.crop.w, t.crop.h);
     gl.uniform1i(u('rotate'), t.rotate);
     gl.uniform1f(u('straighten'), (t.straighten * Math.PI) / 180);
+    gl.uniform1f(u('zoom'), straightenZoom(r.width, r.height, t.crop, t.straighten));
     gl.uniform2f(u('contentPx'), t.crop.w * r.width, t.crop.h * r.height);
     gl.uniform1i(u('flip'), t.flipH ? 1 : 0);
 

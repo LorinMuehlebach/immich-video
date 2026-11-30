@@ -28,6 +28,7 @@ uniform vec4 u_place;      // x, y, w, h of the picture on the canvas (0..1)
 uniform vec4 u_crop;       // x, y, w, h of the crop in the rotated picture (0..1)
 uniform int u_rotate;      // 0, 90, 180, 270
 uniform float u_straighten;// radians
+uniform float u_zoom;      // straighten zoom (no black corners)
 uniform vec2 u_contentPx;  // cropped picture size in pixels (for an undistorted straighten)
 uniform bool u_flip;
 
@@ -122,7 +123,7 @@ void main() {
   if (u_straighten != 0.0) {
     vec2 q = (p - 0.5) * u_contentPx;
     float s = sin(-u_straighten), c = cos(-u_straighten);
-    q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+    q = vec2(c * q.x - s * q.y, s * q.x + c * q.y) / u_zoom;
     p = q / u_contentPx + 0.5;
   }
 

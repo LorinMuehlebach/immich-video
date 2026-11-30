@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placement, rotatedSize, unrotate } from './geometry.ts';
+import { placement, rotatedSize, straightenZoom, unrotate } from './geometry.ts';
 
 const FULL = { x: 0, y: 0, w: 1, h: 1 };
 
@@ -37,5 +37,50 @@ describe('rotation', () => {
     expect(unrotate(0, 0, 180)).toEqual([1, 1]);
     expect(unrotate(0, 0, 270)).toEqual([1, 0]);
     expect(unrotate(0.3, 0.7, 0)).toEqual([0.3, 0.7]);
+  });
+});
+
+describe('straightenZoom', () => {
+  const FULL = { x: 0, y: 0, w: 1, h: 1 };
+  const corners = (w: number, h: number, crop: typeof FULL, deg: number) => {
+    const z = straightenZoom(w, h, crop, deg);
+    const a = (deg * Math.PI) / 180;
+    const cx = (crop.x + crop.w / 2) * w, cy = (crop.y + crop.h / 2) * h;
+    return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => {
+      const x = (sx * crop.w * w) / 2 / z, y = (sy * crop.h * h) / 2 / z;
+      return [cx + Math.cos(a) * x - Math.sin(a) * y, cy + Math.sin(a) * x + Math.cos(a) * y];
+    });
+  };
+
+  it('is 1 without straightening', () => {
+    expect(straightenZoom(1920, 1080, FULL, 0)).toBe(1);
+  });
+
+  it('matches the closed form for a full frame', () => {
+    const a = (10 * Math.PI) / 180;
+    expect(straightenZoom(1920, 1080, FULL, 10)).toBeCloseTo(Math.cos(a) + (1920 / 1080) * Math.sin(a), 9);
+    expect(straightenZoom(1920, 1080, FULL, -10)).toBeCloseTo(straightenZoom(1920, 1080, FULL, 10), 9);
+  });
+
+  it('keeps every corner inside the picture, with one on its edge', () => {
+    for (const crop of [FULL, { x: 0.1, y: 0.2, w: 0.5, h: 0.6 }, { x: 0, y: 0, w: 0.5, h: 0.5 }]) {
+      for (const deg of [-45, -7.5, 3, 30]) {
+        const pts = corners(1080, 1920, crop, deg);
+        for (const [x, y] of pts) {
+          expect(x).toBeGreaterThanOrEqual(-1e-6);
+          expect(x).toBeLessThanOrEqual(1080 + 1e-6);
+          expect(y).toBeGreaterThanOrEqual(-1e-6);
+          expect(y).toBeLessThanOrEqual(1920 + 1e-6);
+        }
+        if (straightenZoom(1080, 1920, crop, deg) > 1) {
+          const touches = pts.some(([x, y]) => Math.min(Math.abs(x), Math.abs(x - 1080), Math.abs(y), Math.abs(y - 1920)) < 1e-6);
+          expect(touches).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('needs no zoom for a small crop in the middle', () => {
+    expect(straightenZoom(1920, 1080, { x: 0.3, y: 0.3, w: 0.4, h: 0.4 }, 5)).toBe(1);
   });
 });

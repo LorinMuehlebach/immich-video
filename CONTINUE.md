@@ -5,12 +5,11 @@ below are done.
 
 ## Where things stand (2026-11-30)
 
-**Nothing is committed yet** (`git init` on `main` and the scaffold commit only). Everything
-below is in the working tree.
+Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video`, not pushed yet).
 
 | | Status |
 |---|---|
-| `npm test` (133 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
+| `npm test` (137 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
 | Editor against a real Immich | works against the local Docker stack (by hand in Chromium/Firefox, and headless Chromium on the GPU) |
 | Export (MP4 to Immich or download) | works in Chromium and Firefox (non-Snap); checked with ffprobe: frames, speeds, photos, fades, soundtrack, 2-minute 4K → 1080p |
 | Colour (immich-raw-style panels, movie looks) | renders in headless Chromium (neutral = identical pixels; looks sheet checked by eye); **not tried by hand in the editor yet** |
@@ -19,7 +18,14 @@ below is in the working tree.
 | Safari / iOS, Android | not tried |
 | Chaining immich-video → immich-raw → Immich | not tested |
 
-### What was built in the last session
+### Latest changes
+
+- **Sliders like immich-raw** (`ui/Slider.svelte`): one row (label, track, value); double-click
+  or double-tap the label or track to reset, click the value to type one, Shift+arrows ×10.
+- **Straighten zooms in** (`straightenZoom` in `render/src/geometry.ts`): the smallest zoom that
+  keeps the rotated crop inside the picture, so no black corners, in the preview and exports.
+
+### What was built in the session before
 
 - **Timeline:** the strip follows the playhead while playing (a mouse click used to stop that);
   mouse drag scrubs; ⏮/⏭ step one frame (also ← → and , .).
@@ -85,14 +91,13 @@ below is in the working tree.
 
 ## Next steps, in order
 
-1. **Commit** (ask first), then add the GitHub remote (planned: `LorinMuehlebach/immich-video`).
+1. **Push** to GitHub once the repo exists (ask first).
 2. **Colour, by hand:** try the Colour tab on the demo clips (preview and an export).
    Open points:
    - import `.cube` LUTs like immich-raw (`apps/editor/src/lib/luts.svelte.ts` there) as a
      "Custom look";
    - texture / clarity / dehaze need blurred passes (immich-raw's band split) — left out;
-   - look thumbnails (render the current frame per look);
-   - straighten doesn't zoom in, so black corners show (also in exports).
+   - look thumbnails (render the current frame per look).
 3. **Export, still open:**
    - run it in a worker; the sound mix is held in memory (~23 MB per minute);
    - Safari/iOS: AAC config (`aacLcAudioSpecificConfig`, WebKit 302253), OPFS `createWritable`;

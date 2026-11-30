@@ -46,3 +46,26 @@ export function unrotate(rx: number, ry: number, rotate: Rotation): [number, num
       return [rx, ry];
   }
 }
+
+/**
+ * How much to enlarge a straightened picture so no black corners show (Lightroom's auto crop).
+ * The crop window is rotated by `degrees` about its centre; the zoom is the smallest (≥ 1) that
+ * keeps all four of its corners inside the whole rotated picture, so a crop away from the edges
+ * needs less zoom (or none). Width and height are the rotated picture's size in pixels.
+ */
+export function straightenZoom(width: number, height: number, crop: Crop, degrees: number): number {
+  if (degrees === 0) return 1;
+  const a = (degrees * Math.PI) / 180;
+  const sin = Math.sin(a), cos = Math.cos(a);
+  const cx = (crop.x + crop.w / 2) * width, cy = (crop.y + crop.h / 2) * height;
+  const hw = (crop.w * width) / 2, hh = (crop.h * height) / 2;
+  let zoom = 1;
+  for (const [x, y] of [[-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh]] as const) {
+    const dx = cos * x - sin * y, dy = sin * x + cos * y;
+    if (dx > 0) zoom = Math.max(zoom, dx / (width - cx));
+    if (dx < 0) zoom = Math.max(zoom, -dx / cx);
+    if (dy > 0) zoom = Math.max(zoom, dy / (height - cy));
+    if (dy < 0) zoom = Math.max(zoom, -dy / cy);
+  }
+  return zoom;
+}
