@@ -1,5 +1,7 @@
 <script lang="ts">
-  // A labelled slider with a large touch target. Double-tap (or double-click) the label to reset.
+  // Lightroom-style slider row (as in immich-raw): label, track, value.
+  // Double-click (or double-tap) the label or the track to reset; click the value to type one;
+  // Shift + arrow keys move ten steps.
   let {
     label,
     value,
@@ -18,60 +20,215 @@
     step?: number;
     reset?: number;
     format?: (v: number) => string;
-    /** A CSS background shown as a strip under the slider (hue, temperature …). */
+    /** A CSS background used as the track (hue, temperature …). */
     track?: string;
     oninput: (v: number) => void;
   } = $props();
 
+  const clampSnap = (v: number) => {
+    const snapped = Math.round((v - min) / step) * step + min;
+    return Math.min(max, Math.max(min, Number(snapped.toFixed(6))));
+  };
+
+  // Touch browsers don't always fire dblclick; count two quick taps as one.
   let lastTap = 0;
-  function tapLabel() {
+  function onTap(e: PointerEvent) {
+    if (e.pointerType === 'mouse') return;
     const now = performance.now();
-    if (now - lastTap < 350) oninput(reset);
-    lastTap = now;
+    if (now - lastTap < 350) {
+      oninput(reset);
+      lastTap = 0;
+    } else lastTap = now;
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (!e.shiftKey || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const dir = e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 1;
+    oninput(clampSnap(value + dir * step * 10));
+  }
+
+  let editing = $state(false);
+  let text = $state('');
+
+  function startEdit() {
+    text = format(value).replace(/[^\d.,:+-]/g, '');
+    editing = true;
+  }
+
+  /** "12", "+12 %", "-0,5", "1:23.4" (minutes:seconds) → number, or NaN. */
+  function parse(raw: string): number {
+    const clean = raw.replace(',', '.').replace(/[^\d.:-]/g, '');
+    const sign = clean.startsWith('-') ? -1 : 1;
+    return sign * clean.replace('-', '').split(':').reduce((acc, p) => acc * 60 + Number(p), 0);
+  }
+
+  function finishEdit(apply: boolean) {
+    if (!editing) return;
+    editing = false;
+    if (!apply) return;
+    const v = parse(text);
+    if (text.trim() !== '' && Number.isFinite(v)) oninput(clampSnap(v));
+  }
+
+  function focusSelect(node: HTMLInputElement) {
+    node.focus();
+    node.select();
   }
 </script>
 
-<div class="slider">
-  <button type="button" class="label" onpointerup={tapLabel} title="Double-tap to reset">
-    <span>{label}</span>
-    <span class="value" class:changed={value !== reset}>{format(value)}</span>
-  </button>
-  <input type="range" {min} {max} {step} {value} oninput={(e) => oninput(Number(e.currentTarget.value))} aria-label={label} />
-  {#if track}<div class="track" style:background={track}></div>{/if}
+<div class="row">
+  <span class="label" role="button" tabindex="-1" title="Double-click to reset" ondblclick={() => oninput(reset)} onpointerup={onTap}>{label}</span>
+  <input
+    type="range"
+    {min}
+    {max}
+    {step}
+    {value}
+    aria-label={label}
+    style:--track={track || null}
+    class:custom-track={!!track}
+    oninput={(e) => oninput(Number(e.currentTarget.value))}
+    ondblclick={() => oninput(reset)}
+    onkeydown={onKey}
+  />
+  {#if editing}
+    <input
+      class="num"
+      inputmode="decimal"
+      bind:value={text}
+      use:focusSelect
+      onblur={() => finishEdit(true)}
+      onkeydown={(e) => {
+        if (e.key === 'Enter') finishEdit(true);
+        if (e.key === 'Escape') finishEdit(false);
+        e.stopPropagation();
+      }}
+    />
+  {:else}
+    <button type="button" class="value" class:changed={value !== reset} tabindex="-1" title="Click to type a value" onclick={startEdit}>{format(value)}</button>
+  {/if}
 </div>
 
 <style>
-  .slider {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+  .row {
+    display: grid;
+    grid-template-columns: 96px 1fr 68px;
+    align-items: center;
+    gap: 8px;
+    height: 26px;
   }
   .label {
-    min-height: 28px;
-    padding: 0 2px;
-    background: transparent;
-    justify-content: space-between;
-    color: var(--muted);
+    color: var(--text);
     font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: default;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .value,
+  .num {
+    font: 12px ui-monospace, SFMono-Regular, Consolas, monospace;
+    text-align: right;
+    width: 68px;
+    white-space: nowrap;
+    min-height: 0;
+    min-width: 0;
+    padding: 1px 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 3px;
+    justify-content: flex-end;
   }
   .value.changed {
     color: var(--text);
   }
-  input[type='range'] {
-    width: 100%;
-    height: 36px;
-    margin: 0;
-    accent-color: var(--accent);
-    touch-action: pan-y;
+  .value:hover {
+    border-color: var(--line, #444);
   }
-  .track {
-    height: 4px;
-    margin: -10px 13px 8px;
+  .num {
+    color: var(--text);
+    border-color: var(--accent);
+    background: var(--bg);
+    outline: none;
+  }
+  input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 16px;
+    background: transparent;
+    margin: 0;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 3px;
+    background: var(--track, #4a4a4a);
     border-radius: 2px;
-    pointer-events: none;
+  }
+  input[type='range']::-moz-range-track {
+    height: 3px;
+    background: var(--track, #4a4a4a);
+    border-radius: 2px;
+  }
+  input[type='range'].custom-track::-webkit-slider-runnable-track {
+    height: 4px;
+  }
+  input[type='range'].custom-track::-moz-range-track {
+    height: 4px;
   }
   input[type='range']::-webkit-slider-thumb {
-    width: 26px;
-    height: 26px;
+    -webkit-appearance: none;
+    width: 11px;
+    height: 11px;
+    margin-top: -4px;
+    border-radius: 50%;
+    background: #d9d9d9;
+    border: none;
+  }
+  input[type='range']::-moz-range-thumb {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #d9d9d9;
+    border: none;
+  }
+  input[type='range']:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--accent);
+  }
+  input[type='range']:hover::-webkit-slider-thumb {
+    background: #fff;
+  }
+  /* Touch: taller rows and a thumb a finger can hold; vertical swipes still scroll the panel. */
+  @media (pointer: coarse) {
+    .row {
+      grid-template-columns: 100px 1fr 70px;
+      height: 38px;
+      gap: 10px;
+    }
+    .value,
+    .num {
+      width: 70px;
+      padding: 6px 4px;
+    }
+    input[type='range'] {
+      height: 32px;
+      touch-action: pan-y;
+    }
+    input[type='range']::-webkit-slider-runnable-track {
+      height: 4px;
+    }
+    input[type='range']::-webkit-slider-thumb {
+      width: 22px;
+      height: 22px;
+      margin-top: -9px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+    }
+    input[type='range']::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+    }
   }
 </style>
