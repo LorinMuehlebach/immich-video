@@ -98,7 +98,7 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
   Movie looks are built from those controls, not from third-party LUTs.
 - **Repo and install:** a separate repo, installed behind **immich-plugin-loader**
   (`/projects/immich-plugins`) next to immich-raw. The kit moved there (branch
-  `feature/plugin-loader`: `packages/kit` deleted, `@immich-plugins/kit` linked with
+  `feature/plugin-loader`: `packages/kit` deleted, `@immich-frontend-plugins/kit` linked with
   `file:../../../immich-plugins/packages/kit` until it is on npm; Docker images can't build
   until then).
 - **Install:** with the loader (`PLUGINS: immich-video=http://immich-video:80`); the standalone

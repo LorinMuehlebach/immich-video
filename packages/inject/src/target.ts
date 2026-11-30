@@ -1,5 +1,5 @@
 // What the "Edit video" button opens for the asset in Immich's viewer.
-import type { AssetSummary } from '@immich-plugins/kit/immich';
+import type { AssetSummary } from '@immich-frontend-plugins/kit/immich';
 import { parseRenderLink } from '@immich-video/timeline';
 
 export const EDITOR_BASE = '/immich-video/';

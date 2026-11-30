@@ -5,11 +5,11 @@
 //   the selected videos and photos.
 // Loaded into Immich's page by immich-plugin-loader (/immich-video/inject.js). Without the loader
 // (this container's own pass-through) registerPlugin starts the runtime bundled with the kit.
-import { withHandoff } from '@immich-plugins/kit/handoff';
-import { getAsset, getAssetMetadataValue, memoize } from '@immich-plugins/kit/immich';
-import { openPluginPage } from '@immich-plugins/kit/pwa';
-import { registerPlugin } from '@immich-plugins/kit/register';
-import { isSafeReturnPath, withParams } from '@immich-plugins/kit/routes';
+import { withHandoff } from '@immich-frontend-plugins/kit/handoff';
+import { getAsset, getAssetMetadataValue, memoize } from '@immich-frontend-plugins/kit/immich';
+import { openPluginPage } from '@immich-frontend-plugins/kit/pwa';
+import { registerPlugin } from '@immich-frontend-plugins/kit/register';
+import { isSafeReturnPath, withParams } from '@immich-frontend-plugins/kit/routes';
 import { RENDER_KEY } from '@immich-video/timeline';
 // Material Design Icons (Apache-2.0), the icon set Immich uses.
 import { mdiMovieEditOutline, mdiMovieOpenPlusOutline } from '@mdi/js';

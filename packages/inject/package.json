@@ -6,7 +6,7 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@immich-plugins/kit": "file:../../../immich-plugins/packages/kit",
+    "@immich-frontend-plugins/kit": "file:../../../immich-plugins/packages/kit",
     "@immich-video/timeline": "*",
     "@mdi/js": "7.4.47"
   },

@@ -1,7 +1,7 @@
 // What the editor opens: ?asset=<id> (that asset's project, or a new one on it) or ?new=<key>
 // (a project from a selection made in Immich; the earliest asset becomes the anchor).
-import { takeHandoff } from '@immich-plugins/kit/handoff';
-import { isSafeReturnPath } from '@immich-plugins/kit/routes';
+import { takeHandoff } from '@immich-frontend-plugins/kit/handoff';
+import { isSafeReturnPath } from '@immich-frontend-plugins/kit/routes';
 import { HANDOFF_PREFIX } from '@immich-video/inject/target';
 import { createProject, insertClip, newClip, type Project } from '@immich-video/timeline';
 import { loadAsset, loadProject, type AssetInfo } from './api.ts';

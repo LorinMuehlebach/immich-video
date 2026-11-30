@@ -9,7 +9,7 @@ packages/render    WebGL2 frame renderer (crop, rotation, flip, straighten, colo
                    shader for the preview and the export.
 packages/media     Capability probing, export codec choice, AAC config. Decode/encode/mux next.
 packages/inject    The script added to Immich's pages ("Edit video", "Make a video"): one
-                   registerPlugin call. @immich-plugins/kit (from the immich-plugins repo)
+                   registerPlugin call. @immich-frontend-plugins/kit (from the immich-plugins repo)
                    places the buttons.
 deploy/            Dockerfile and nginx template.
 ```

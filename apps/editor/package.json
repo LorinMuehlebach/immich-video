@@ -8,7 +8,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@immich-plugins/kit": "file:../../../immich-plugins/packages/kit",
+    "@immich-frontend-plugins/kit": "file:../../../immich-plugins/packages/kit",
     "@immich-video/inject": "*",
     "@immich-video/media": "*",
     "@immich-video/render": "*",
