@@ -155,6 +155,15 @@
     selectedId = locate(project, t)?.clip.id ?? project.clips[0]?.id ?? null;
   });
 
+  /**
+   * An edit from the tools. Colour and crop edits pause playback first: each one redraws the
+   * picture, and doing that while the videos play makes playback stutter.
+   */
+  function toolChange(next: Project, key?: string) {
+    if (tab === 'color' || tab === 'crop') player?.pause();
+    commit(next, key);
+  }
+
   function commit(next: Project, key?: string) {
     history?.commit(next, key ?? null);
   }
@@ -344,7 +353,7 @@
         {selectedSoundId}
         {tab}
         ontab={setTab}
-        onchange={commit}
+        onchange={toolChange}
         {hasFile}
         onselectsound={selectSound}
         onaddmusic={() => chooseMusic({ kind: 'add' })}
