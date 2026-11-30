@@ -4,6 +4,13 @@
   "type": "module",
   "description": "Browser media: capability probing, codec choice, decode/encode/mux for export.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./export": "./src/export.ts",
+    "./decode-test": "./src/decode-test.ts"
+  },
+  "dependencies": {
+    "@immich-video/render": "*",
+    "@immich-video/timeline": "*",
+    "mediabunny": "1.66.0"
   }
 }
