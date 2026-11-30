@@ -20,6 +20,13 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
 
 ### Latest changes
 
+- **Export in the background:** progress shows in the tab title ("42 % · Exporting"); on phones
+  and tablets a warning to keep the page in front (they pause background pages), and a note
+  when it was hidden meanwhile; the screen wake lock is asked for again on return. Desktop
+  browsers keep exporting in a background tab (no timers or rAF in the loop; Mediabunny's
+  timers run in a worker), but that is **not tested by hand yet**: Playwright keeps every page
+  "visible", so it can't be tested headless.
+
 - **Transitions** (button on each cut in the timeline): dissolve, dip to black, dip to white,
   0.1–3 s, "Apply to all cuts". Clips overlap (`clip.transition`, `overlapAfter`, `clipSpans`,
   `transitionAt` in `timeline/src/ops.ts`). Preview: clips alternate between the two

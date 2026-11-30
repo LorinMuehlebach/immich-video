@@ -141,12 +141,53 @@
     cleanup: 'Tidying up',
   };
 
+  // Phones and tablets pause a page in the background (another app or tab, or the screen locked),
+  // and the export with it. Desktop browsers keep it running: the export uses no timers or
+  // animation frames, which is what they slow down in background tabs.
+  const handheld =
+    /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  /** The page went to the background during this export (on a phone the export paused then). */
+  let wasHidden = $state(false);
+
+  // Progress in the tab's title, so it can be followed from another tab. The result stays there
+  // until the page is looked at again.
+  const pageTitle = document.title;
+  const titleText = $derived(
+    status.kind === 'running'
+      ? `${Math.round(status.fraction * 100)} % · Exporting`
+      : status.kind === 'done'
+        ? '✓ Export done'
+        : status.kind === 'error'
+          ? '✗ Export failed'
+          : null,
+  );
+  let seen = $state(true);
+  $effect(() => {
+    document.title = titleText && (status.kind === 'running' || !seen) ? `${titleText} · ${pageTitle}` : pageTitle;
+  });
+  $effect(() => () => (document.title = pageTitle));
+
+  // The screen wake lock ends whenever the page is hidden: ask again when it is back.
+  let wakeLock: WakeLockSentinel | null = null;
+  async function keepAwake() {
+    if (wakeLock && !wakeLock.released) return;
+    wakeLock = (await navigator.wakeLock?.request('screen').catch(() => null)) ?? null;
+  }
+  function onVisibility() {
+    const hidden = document.visibilityState === 'hidden';
+    seen = !hidden;
+    if (status.kind !== 'running') return;
+    if (hidden) wasHidden = true;
+    else void keepAwake();
+  }
+
   async function start(chosen: ExportSettings) {
     controller = new AbortController();
     const signal = controller.signal;
     status = { kind: 'running', fraction: 0, label: STAGES.opening };
     // Keep the screen on: phones stop the page (and the export) when it locks.
-    const lock = await navigator.wakeLock?.request('screen').catch(() => null);
+    await keepAwake();
+    wasHidden = false;
     warnings = [];
     decoderFallbacks = [];
     encoderFallback = null;
@@ -188,7 +229,8 @@
       if (e instanceof DOMException && e.name === 'AbortError') status = { kind: 'ready' };
       else status = { kind: 'error', message: e instanceof Error ? e.message : String(e) };
     } finally {
-      void lock?.release().catch(() => {});
+      void wakeLock?.release().catch(() => {});
+      wakeLock = null;
       controller = null;
     }
   }
@@ -208,6 +250,8 @@
     onclose();
   }
 </script>
+
+<svelte:document onvisibilitychange={onVisibility} />
 
 <div class="backdrop" role="presentation" onclick={close}></div>
 <div class="sheet" role="dialog" aria-label="Export">
@@ -294,14 +338,22 @@
       </div>
       {#if target === 'immich'}<p class="note">A previous export of this project moves to Immich’s trash.</p>{/if}
       {#if !encodable.audio.length}<p class="note warn">This browser can’t encode sound: the video will be silent.</p>{/if}
-      <!-- iOS pauses pages in the background, and the export with them. -->
-      <p class="note">Takes about as long as the video{seconds > 60 ? ', or longer on phones' : ''}. Keep this page open.</p>
+      <p class="note">Takes about as long as the video{seconds > 60 ? ', or longer on phones' : ''}.</p>
+      {#if handheld}
+        <p class="note warn">Keep this page in front and the screen on until the export is done: switching to another app or tab, or locking the screen, pauses it.</p>
+      {:else}
+        <p class="note">You can switch to another tab meanwhile; the progress shows in this tab’s title. Keep this tab open.</p>
+      {/if}
       <button class="primary go" onclick={() => start(s)}>Export</button>
     {:else if status.kind === 'running'}
       <p class="msg">{status.label}… {Math.round(status.fraction * 100)} %</p>
       <progress max="1" value={status.fraction}></progress>
       {#each shownWarnings as w (w)}<p class="note warn">{w}</p>{/each}
-      <p class="note">Keep this page open and the screen on.</p>
+      {#if handheld}
+        <p class="note warn">Keep this page in front and the screen on{wasHidden ? ': the export paused while the page was in the background' : ''}.</p>
+      {:else}
+        <p class="note">You can switch to another tab; the progress shows in the tab’s title.</p>
+      {/if}
       <button onclick={() => controller?.abort()}>Cancel</button>
     {:else if status.kind === 'done'}
       {#if status.assetId}
