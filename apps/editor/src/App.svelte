@@ -10,7 +10,16 @@
     removeClip,
     snapToFrame,
     setAllTransitions,
-    setSoundtrack,
+    addSoundtrack,
+    moveSoundtrack,
+    removeSoundtrack,
+    replaceSoundtrackFile,
+    soundtrackAt,
+    soundtrackFileKey,
+    splitSoundtrack,
+    trimSoundtrack,
+    updateClip,
+    updateSoundtrack,
     setTransition,
     splitAt,
     stepFrames,
@@ -18,6 +27,7 @@
     type Edge,
     type Micros,
     type Project,
+    type Soundtrack,
     SECOND,
   } from '@immich-video/timeline';
   import { untrack } from 'svelte';
@@ -26,20 +36,23 @@
   import { History } from './lib/history.svelte.ts';
   import { newId } from './lib/id.ts';
   import { OpenError, open, type Opened } from './lib/open.ts';
-  import { MusicFile } from './lib/music.svelte.ts';
+  import { MusicFiles } from './lib/music.svelte.ts';
   import { Player } from './lib/player.svelte.ts';
   import AddSheet from './lib/ui/AddSheet.svelte';
   import Icon from './lib/ui/Icon.svelte';
   import Preview from './lib/ui/Preview.svelte';
   import Timeline from './lib/ui/Timeline.svelte';
-  import ToolPanel from './lib/ui/ToolPanel.svelte';
+  import ToolPanel, { type Tab } from './lib/ui/ToolPanel.svelte';
 
   let opened = $state<Opened | null>(null);
   let loadError = $state('');
   let history = $state<History | null>(null);
   let player = $state<Player | null>(null);
-  let music = $state<MusicFile | null>(null);
+  let music = $state<MusicFiles | null>(null);
   let selectedId = $state<string | null>(null);
+  /** A selected soundtrack (the Music tab shows it); null: the clip `selectedId` is selected. */
+  let selectedSoundId = $state<string | null>(null);
+  let tab = $state<Tab>('clip');
   let adding = $state(false);
   let exporting = $state(false);
   let saving = $state(false);
@@ -52,9 +65,9 @@
       const h = new History(o.project, o.saved);
       history = h;
       player = new Player(() => h.current);
-      const m = new MusicFile(o.project.anchorAssetId);
+      const m = new MusicFiles(o.project.anchorAssetId);
       music = m;
-      void m.restore(o.project.soundtrack);
+      void m.restore(o.project.soundtracks);
       selectedId = o.project.clips[0]?.id ?? null;
       // A project from a selection lives on its anchor from now on (reload opens the same).
       if (params.has('new')) replaceUrl({ asset: o.anchor.assetId, return: o.returnPath });
@@ -79,24 +92,59 @@
     untrack(() => player?.refresh());
   });
 
-  // The soundtrack plays when its file is at hand: picked here, or found in this browser.
-  const musicReady = $derived(!!music && !!project && music.matches(project.soundtrack));
+  // Soundtracks play when their file is at hand: picked here, or found in this browser.
   $effect(() => {
-    player?.setMusic(project?.soundtrack && musicReady ? (music?.current?.url ?? null) : null);
+    const m = music;
+    if (!m || !player) return;
+    void m.files; // a file came in
+    player.setMusic((st) => m.url(st));
   });
+  const hasFile = (st: Soundtrack) => !!music && soundtrackFileKey(st) in music.files;
+
+  // The music file picker: to add a song at the playhead, swap a soundtrack's file, or find one again.
+  let musicInput = $state<HTMLInputElement>();
+  let musicFor: { kind: 'add' } | { kind: 'replace'; id: string } = { kind: 'add' };
+  function chooseMusic(mode: typeof musicFor) {
+    musicFor = mode;
+    musicInput?.click();
+  }
 
   async function pickMusic(file: File) {
-    if (!music || !history) return;
+    if (!music || !history || !player) return;
     try {
       const info = await music.use(file);
       const current = history.current;
-      // Picking the same song again (on another device) keeps its settings.
-      const same = current.soundtrack && current.soundtrack.name === info.name && current.soundtrack.size === info.size;
-      if (!same) commit(setSoundtrack(current, info));
+      const key = soundtrackFileKey(info);
+      if (musicFor.kind === 'replace') {
+        const st = current.soundtracks.find((s) => s.id === (musicFor as { id: string }).id);
+        // Picking the same song again (on another device) keeps everything as it is.
+        if (st && soundtrackFileKey(st) !== key) commit(replaceSoundtrackFile(current, st.id, info));
+        return;
+      }
+      const id = newId();
+      // At the playhead; at the start when the playhead is at the end.
+      const at = player.time >= player.duration - SECOND ? 0 : player.time;
+      commit(addSoundtrack(current, info, at, id));
+      selectSound(id);
     } catch (e) {
       flash(`Can’t use this file: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+
+  function selectSound(id: string | null) {
+    selectedSoundId = id;
+    if (id) tab = 'music';
+  }
+
+  function setTab(next: Tab) {
+    tab = next;
+    if (next !== 'music') selectedSoundId = null;
+  }
+
+  // A removed soundtrack (delete, undo) isn't selected any more.
+  $effect(() => {
+    if (project && selectedSoundId && !project.soundtracks.some((s) => s.id === selectedSoundId)) selectedSoundId = null;
+  });
 
   // A deleted selection falls back to the clip under the playhead.
   $effect(() => {
@@ -111,9 +159,18 @@
     history?.commit(next, key ?? null);
   }
 
+  /** Splits the selected soundtrack at the playhead, or else the clip there. */
   function split() {
     if (!project || !player) return;
-    commit(splitAt(project, player.time, newId));
+    const st = selectedSoundId ? project.soundtracks.find((s) => s.id === selectedSoundId) : null;
+    if (st && soundtrackAt({ ...project, soundtracks: [st] }, player.time)) commit(splitSoundtrack(project, st.id, player.time, newId()));
+    else commit(splitAt(project, player.time, newId));
+  }
+
+  function deleteSelected() {
+    if (!project) return;
+    if (selectedSoundId) commit(removeSoundtrack(project, selectedSoundId));
+    else if (selectedId && project.clips.length > 1) commit(removeClip(project, selectedId));
   }
 
   function trim(id: string, edge: Edge, sourceTime: Micros) {
@@ -194,7 +251,7 @@
     else if (e.key === 'ArrowRight') stepFrame(1);
     else if (e.key === ',') stepFrame(-1);
     else if (e.key === '.') stepFrame(1);
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && project.clips.length > 1) commit(removeClip(project, selectedId));
+    else if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
     else return;
     e.preventDefault();
   }
@@ -253,7 +310,26 @@
           player?.pause();
           player?.seek(t);
         }}
-        onselect={(id) => (selectedId = id)}
+        onselect={(id) => {
+          selectedId = id;
+          selectedSoundId = null;
+          if (tab === 'music') tab = 'clip';
+        }}
+        {selectedSoundId}
+        peaks={music?.peaks ?? {}}
+        {hasFile}
+        onselectsound={selectSound}
+        onselectclipsound={(id) => {
+          selectedId = id;
+          selectedSoundId = null;
+          tab = 'audio';
+        }}
+        onsoundmove={(id, start) => project && commit(moveSoundtrack(project, id, start), `smove:${id}`)}
+        onsoundtrim={(id, edge, t) => project && commit(trimSoundtrack(project, id, edge, t), `strim:${id}:${edge}`)}
+        onsoundfade={(id, which, length) => project && commit(updateSoundtrack(project, id, { [which]: length }), `s${which}:${id}`)}
+        onclipfade={(id, which, length) =>
+          project && commit(updateClip(project, id, (c) => ({ ...c, audio: { ...c.audio, [which]: length } })), `${which.toLowerCase()}:${id}`)}
+        onaddmusic={() => chooseMusic({ kind: 'add' })}
         ontrim={trim}
         ontrimend={() => {}}
         ontransition={(id, t, key) => project && commit(setTransition(project, id, t), key)}
@@ -262,7 +338,18 @@
     </main>
 
     <aside class="side">
-      <ToolPanel {project} {selectedId} onchange={commit} {musicReady} onpickmusic={pickMusic} />
+      <ToolPanel
+        {project}
+        {selectedId}
+        {selectedSoundId}
+        {tab}
+        ontab={setTab}
+        onchange={commit}
+        {hasFile}
+        onselectsound={selectSound}
+        onaddmusic={() => chooseMusic({ kind: 'add' })}
+        onreplacemusic={(id) => chooseMusic({ kind: 'replace', id })}
+      />
     </aside>
   </div>
 
@@ -272,7 +359,7 @@
       <ExportSheet
         {project}
         anchorName={opened.anchor.fileName}
-        music={async () => (musicReady ? ((await music?.blob()) ?? null) : null)}
+        music={() => music?.blobs(project?.soundtracks ?? []) ?? new Map()}
         onsaved={() => {
           // The export is made from what is on screen: store that project too, so they match.
           if (history?.dirty) void save();
@@ -281,6 +368,17 @@
       />
     {/await}
   {/if}
+  <input
+    type="file"
+    accept="audio/*"
+    hidden
+    bind:this={musicInput}
+    onchange={(e) => {
+      const file = e.currentTarget.files?.[0];
+      e.currentTarget.value = '';
+      if (file) void pickMusic(file);
+    }}
+  />
   {#if adding}
     <AddSheet around={opened.anchor.takenAt} onadd={add} onclose={() => (adding = false)} />
   {/if}

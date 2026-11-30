@@ -96,19 +96,25 @@ export interface Canvas {
 export const PROJECT_VERSION = 1;
 
 /**
- * Music under the whole project, from an audio file on the user's device (Immich doesn't store
- * audio files). The project keeps only what identifies the file; the file itself stays on the
- * device and is asked for again elsewhere. It starts with the project and stops at its end or the
- * song's, whichever comes first.
+ * A piece of music (or any sound) on its own lane under the clips, from an audio file on the
+ * user's device (Immich doesn't store audio files). The project keeps only what identifies the
+ * file; the file itself stays on the device and is asked for again elsewhere. Soundtracks don't
+ * move with the clips: each has its own place on the timeline, and may overlap others. It stops at
+ * its end or the project's, whichever comes first (the fade-out ends there).
  */
 export interface Soundtrack {
+  /** Unique within the project (a split makes a second soundtrack of the same file). */
+  id: string;
   /** The file's name and size in bytes: to recognise it when it is picked again. */
   name: string;
   size: number;
-  /** Length of the song. */
+  /** Length of the whole file. */
   duration: Micros;
-  /** Where in the song the project starts. */
+  /** Where it starts on the timeline. */
+  start: Micros;
+  /** The part of the file that plays: [in, out). */
   in: Micros;
+  out: Micros;
   /** Gain, 0..2 (0 % .. 200 %). */
   volume: number;
   fadeIn: Micros;
@@ -121,6 +127,6 @@ export interface Project {
   anchorAssetId: string;
   canvas: Canvas;
   clips: Clip[];
-  /** Null: no music, only the clips' own sound. */
-  soundtrack: Soundtrack | null;
+  /** Music and other sounds on their own lanes; empty: only the clips' own sound. */
+  soundtracks: Soundtrack[];
 }

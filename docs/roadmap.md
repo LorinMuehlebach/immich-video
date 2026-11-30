@@ -58,6 +58,8 @@ What to check:
 ## Later
 
 - [x] Background music track (a file from the device)
+- [x] Several soundtracks on music lanes: move, trim, split, fade knobs; clip sound lane with fade knobs
+- [ ] Waveforms of the clips' own sound (needs their audio decoded)
 - [ ] Titles
 - [x] Speed changes
 - [x] Colour like immich-raw: Basic, Tone Curve, Color Mixer, Color Grading, Effects, movie looks

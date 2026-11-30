@@ -19,6 +19,10 @@ export const DEFAULT_TRANSITION: Micros = SECOND;
 export const MIN_TRANSITION: Micros = 100_000;
 export const MAX_TRANSITION: Micros = 3 * SECOND;
 
+/** The fade-out a newly added soundtrack gets, and the fade a double-tap on a fade knob adds. */
+export const DEFAULT_SOUNDTRACK_FADE: Micros = 2 * SECOND;
+export const DEFAULT_FADE: Micros = SECOND;
+
 export { NEUTRAL_COLOR } from './color.ts';
 
 export const IDENTITY_TRANSFORM: Readonly<Transform> = Object.freeze({
@@ -72,5 +76,5 @@ export function canvasSize(width: number, height: number, maxEdge = 3840): { wid
 export function createProject(anchor: ClipAsset, newId: () => string): Project {
   const clip = newClip(newId(), anchor);
   const canvas: Canvas = { ...canvasSize(clip.source.width, clip.source.height), fps: { ...DEFAULT_FPS } };
-  return { version: PROJECT_VERSION, anchorAssetId: anchor.assetId, canvas, clips: [clip], soundtrack: null };
+  return { version: PROJECT_VERSION, anchorAssetId: anchor.assetId, canvas, clips: [clip], soundtracks: [] };
 }

@@ -2,7 +2,7 @@
 // editor's undo history is just a list of projects.
 import { MAX_IMAGE_DURATION, MAX_SPEED, MAX_TRANSITION, MIN_CLIP, MIN_SPEED, MIN_TRANSITION } from './defaults.ts';
 import { snapToFrame } from './frames.ts';
-import type { Clip, ColorAdjust, Micros, Project, Soundtrack, Transform, Transition, TransitionKind } from './types.ts';
+import type { Clip, ColorAdjust, Micros, Project, Transform, Transition, TransitionKind } from './types.ts';
 
 /** How long the clip plays on the timeline: its part of the source at its speed. */
 export const clipLength = (clip: Clip): Micros => Math.round((clip.out - clip.in) / clip.speed);
@@ -316,42 +316,6 @@ export function setCanvasAspect(project: Project, aspect: number | null): Projec
   const size = a >= 1 ? { width: even(longEdge), height: even(longEdge / a) } : { width: even(longEdge * a), height: even(longEdge) };
   if (size.width === width && size.height === height) return project;
   return { ...project, canvas: { ...project.canvas, ...size } };
-}
-
-/** The soundtrack settings a newly added song starts with. */
-export const DEFAULT_SOUNDTRACK = { in: 0, volume: 1, fadeIn: 0, fadeOut: 2_000_000 } as const;
-
-/**
- * Adds a song (or replaces the current one, keeping its volume and fades). `file` identifies
- * it: name, size in bytes, length.
- */
-export function setSoundtrack(project: Project, file: { name: string; size: number; duration: Micros }): Project {
-  const keep = project.soundtrack ?? DEFAULT_SOUNDTRACK;
-  const duration = Math.max(0, Math.round(file.duration));
-  const soundtrack: Soundtrack = {
-    name: file.name,
-    size: Math.max(0, Math.round(file.size)),
-    duration,
-    in: 0,
-    volume: keep.volume,
-    fadeIn: keep.fadeIn,
-    fadeOut: keep.fadeOut,
-  };
-  return { ...project, soundtrack };
-}
-
-export const removeSoundtrack = (project: Project): Project => (project.soundtrack ? { ...project, soundtrack: null } : project);
-
-/** Changes the soundtrack's start in the song, volume or fades (clamped to sensible values). */
-export function updateSoundtrack(project: Project, change: Partial<Pick<Soundtrack, 'in' | 'volume' | 'fadeIn' | 'fadeOut'>>): Project {
-  const st = project.soundtrack;
-  if (!st) return project;
-  const next = { ...st, ...change };
-  next.in = Math.round(Math.max(0, Math.min(next.in, Math.max(0, st.duration - MIN_CLIP))));
-  next.volume = Math.max(0, Math.min(2, next.volume));
-  next.fadeIn = Math.round(Math.max(0, next.fadeIn));
-  next.fadeOut = Math.round(Math.max(0, next.fadeOut));
-  return { ...project, soundtrack: next };
 }
 
 /** Sets every video clip's own sound to `volume` (0..2): the "original sound" level. */

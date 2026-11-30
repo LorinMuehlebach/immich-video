@@ -9,7 +9,7 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
 
 | | Status |
 |---|---|
-| `npm test` (152 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
+| `npm test` (166 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
 | Editor against a real Immich | works against the local Docker stack (by hand in Chromium/Firefox, and headless Chromium on the GPU) |
 | Export (MP4 to Immich or download) | works in Chromium and Firefox (non-Snap); checked with ffprobe: frames, speeds, photos, fades, soundtrack, 2-minute 4K → 1080p |
 | Colour (immich-raw-style panels, movie looks) | renders in headless Chromium (neutral = identical pixels; looks sheet checked by eye); **not tried by hand in the editor yet** |
@@ -19,6 +19,18 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
 | Chaining immich-video → immich-raw → Immich | not tested |
 
 ### Latest changes
+
+- **Sound lanes in the timeline:** under the clips, each clip's own sound (volume, fades,
+  transitions drawn as a level; tap it for the Audio tab), then music lanes. `project.soundtracks`
+  replaces the single `soundtrack` (old projects are converted on read). Songs are added at the
+  playhead ("Add music" on the empty lane, or the Music tab), and can be moved (snapping to cuts, the playhead and
+  other songs), trimmed by their ends, split with the scissors (when a song is selected), and
+  deleted. Fade knobs in the top corners of the selected song or clip sound: drag in to add a
+  fade, back to the corner or double-tap to remove it. Waveforms of the songs (peaks read once
+  at 8 kHz). Files are kept in IndexedDB by name and size (`soundtrackFileKey`), so a song is found
+  in every project in this browser. Checked headless (add, move, trim, fades, play: no errors);
+  **not tried by hand or on touch yet**, nor iOS (songs that start later rely on each audio
+  element being "unlocked" by the Play tap).
 
 - **Export in the background:** progress shows in the tab title ("42 % · Exporting"); on phones
   and tablets a warning to keep the page in front (they pause background pages), and a note

@@ -23,6 +23,14 @@ deploy/            Dockerfile and nginx template.
   clip, so the project gets shorter; the cut counts as the middle of the overlap (`clipSpans`,
   `locate`). `transitionAt` gives both clips at a time, `transitionLayers` how each is drawn and
   `transitionGain` how their sound crossfades (a dip fades the sound out and in with the picture).
+- **Soundtracks sit on their own lanes.** `project.soundtracks` are songs from the device (only
+  name, size and length are stored; the files stay in the browser, `lib/music.svelte.ts`). Each
+  has its own `start` on the timeline and its part of the file (`in`/`out`), so it doesn't move
+  with the clips; it can be trimmed, split and faded, and may overlap others (the timeline puts
+  overlapping ones on separate lanes, `soundtrackLanes`). Its fade-out ends where it stops, at its
+  end or the project's (`soundtrackEnd`, `soundtrackGainAt`). Each clip's own sound shows on a
+  lane under the clips and moves with them. Projects with the older single `soundtrack` are read
+  as one soundtrack from 0 to the project's end.
 - **Integer microseconds.** All times use them, which avoids float drift. Splits and trims snap
   to the project's frame rate (`frames.ts`).
 - **Clips point to Immich asset ids, never to files.** A clip has an in point, an out point, a
@@ -48,8 +56,9 @@ deploy/            Dockerfile and nginx template.
   transition it draws two layers: the incoming clip blended over the outgoing one, or faded
   through a colour. Each layer keeps its texture slot, so a seeking clip redraws its last frame.
 - **Sound:** audio runs through WebAudio, one `GainNode` per element. It has to: iOS ignores
-  `HTMLMediaElement.volume`. The gain comes from `gainAt()`, the same function the export will
-  use.
+  `HTMLMediaElement.volume`. The gain comes from `clipGainAt()` / `soundtrackGainAt()`, the
+  same functions the export uses. Each soundtrack plays in an audio element of its own, kept
+  within 0.2 s of the playhead.
 
 ## Colour
 
@@ -65,7 +74,7 @@ blacks, the parametric curve and fade as one 256-entry tone curve texture. The s
 In `@immich-video/media/export` (its own entry, so the encoder library loads only when the
 Export sheet opens). The pure parts are tested: `plan.ts` (which clips and source times each output
 frame shows; two in a transition, each from its own decoder while it lasts) and `mix.ts` (resampling, the WSOLA speed change that keeps the pitch, the mix of clips
-and soundtrack). The editor's `lib/render.ts` saves the result to Immich: same date, place and
+and soundtracks, each music file decoded once). The editor's `lib/render.ts` saves the result to Immich: same date, place and
 albums as the anchor, stacked in front of it, `immich-video.render` on the export and
 `immich-video.last-render` on the anchor; the previous export moves to the trash.
 

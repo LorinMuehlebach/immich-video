@@ -1,10 +1,13 @@
-// The soundtrack's audio file. Immich doesn't store audio, so the file stays on this device: in
-// memory while editing and in IndexedDB, keyed by the project's anchor, so reopening the project
-// in this browser finds it again. Elsewhere the editor asks for the same file (name and size).
-import { SECOND, type Micros, type Soundtrack } from '@immich-video/timeline';
+// The soundtracks' audio files. Immich doesn't store audio, so the files stay on this device: in
+// memory while editing and in IndexedDB, keyed by the file's name and size (soundtrackFileKey), so
+// reopening a project in this browser finds them again. Elsewhere the editor asks for the same
+// file (name and size). Each file's waveform is read once for the timeline.
+import { SECOND, soundtrackFileKey, type Micros, type Soundtrack, type SoundFile } from '@immich-video/timeline';
 
 const DB = 'immich-video';
 const STORE = 'soundtracks';
+/** Waveform resolution: peaks per second. */
+export const PEAKS_PER_SECOND = 50;
 
 interface Stored {
   name: string;
@@ -59,39 +62,82 @@ function audioDuration(url: string): Promise<Micros> {
   });
 }
 
-export class MusicFile {
-  /** Object URL of the file in hand, with its name and size; null when there is none. */
-  current = $state<{ url: string; name: string; size: number } | null>(null);
-  #key: string;
+/**
+ * The loudest sample in each 1/PEAKS_PER_SECOND s of the file, 0..1, over all channels. Decoded
+ * at a low sample rate to keep the memory small on phones.
+ */
+async function readPeaks(file: Blob): Promise<Float32Array> {
+  const rate = 8000;
+  const ctx = new OfflineAudioContext(1, 1, rate);
+  const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+  const per = Math.max(1, Math.round(buffer.sampleRate / PEAKS_PER_SECOND));
+  const peaks = new Float32Array(Math.ceil(buffer.length / per));
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < data.length; i++) {
+      const v = Math.abs(data[i]!);
+      const k = (i / per) | 0;
+      if (v > peaks[k]!) peaks[k] = v;
+    }
+  }
+  return peaks;
+}
+
+interface Held {
+  url: string;
+  name: string;
+  size: number;
+  file: Blob;
+}
+
+export class MusicFiles {
+  /** The files at hand, by soundtrackFileKey. */
+  files = $state<Record<string, Held>>({});
+  /** Their waveforms, by soundtrackFileKey (missing while being read, or when it can't be). */
+  peaks = $state<Record<string, Float32Array>>({});
+  /** Where projects from before several soundtracks kept their one file: under the anchor's id. */
+  #legacyKey: string;
 
   constructor(anchorAssetId: string) {
-    this.#key = anchorAssetId;
+    this.#legacyKey = anchorAssetId;
   }
 
-  /** The file matches the project's soundtrack (or there is no soundtrack). */
-  matches(st: Soundtrack | null): boolean {
-    return !st || (!!this.current && this.current.name === st.name && this.current.size === st.size);
+  /** The soundtrack's file is at hand. */
+  has(st: Soundtrack): boolean {
+    return soundtrackFileKey(st) in this.files;
   }
 
-  /** The file in hand, as a Blob (for the export). */
-  async blob(): Promise<Blob | null> {
-    if (!this.current) return null;
-    return (await fetch(this.current.url)).blob();
+  /** Object URL of the soundtrack's file, or null. */
+  url(st: Soundtrack): string | null {
+    return this.files[soundtrackFileKey(st)]?.url ?? null;
   }
 
-  /** Looks for the soundtrack's file in this browser's storage. */
-  async restore(st: Soundtrack | null): Promise<void> {
-    if (!st || this.matches(st)) return;
-    try {
-      const stored = await dbGet(this.#key);
-      if (stored && stored.name === st.name && stored.size === st.size) this.#hold(stored.file, stored.name, stored.size);
-    } catch (e) {
-      console.warn('immich-video: could not read the stored soundtrack', e);
+  /** The files at hand for these soundtracks (for the export). */
+  blobs(soundtracks: readonly Soundtrack[]): Map<string, Blob> {
+    const out = new Map<string, Blob>();
+    for (const st of soundtracks) {
+      const held = this.files[soundtrackFileKey(st)];
+      if (held) out.set(soundtrackFileKey(st), held.file);
+    }
+    return out;
+  }
+
+  /** Looks for the soundtracks' files in this browser's storage. */
+  async restore(soundtracks: readonly Soundtrack[]): Promise<void> {
+    for (const st of soundtracks) {
+      const key = soundtrackFileKey(st);
+      if (key in this.files) continue;
+      try {
+        const stored = (await dbGet(key)) ?? (await dbGet(this.#legacyKey));
+        if (stored && stored.name === st.name && stored.size === st.size) this.#hold(stored.file, stored.name, stored.size);
+      } catch (e) {
+        console.warn('immich-video: could not read a stored soundtrack', e);
+      }
     }
   }
 
   /** Takes a picked file: checks that it plays, keeps it, and returns what the project stores. */
-  async use(file: File): Promise<{ name: string; size: number; duration: Micros }> {
+  async use(file: File): Promise<SoundFile> {
     const url = URL.createObjectURL(file);
     let duration: Micros;
     try {
@@ -101,12 +147,17 @@ export class MusicFile {
     }
     this.#hold(file, file.name, file.size);
     // Private windows and full disks can refuse; the file still works until the page closes.
-    dbPut(this.#key, { name: file.name, size: file.size, file }).catch((e) => console.warn('immich-video: could not store the soundtrack', e));
+    dbPut(soundtrackFileKey(file), { name: file.name, size: file.size, file }).catch((e) => console.warn('immich-video: could not store the soundtrack', e));
     return { name: file.name, size: file.size, duration };
   }
 
   #hold(file: Blob, name: string, size: number): void {
-    if (this.current) URL.revokeObjectURL(this.current.url);
-    this.current = { url: URL.createObjectURL(file), name, size };
+    const key = soundtrackFileKey({ name, size });
+    if (key in this.files) return;
+    this.files = { ...this.files, [key]: { url: URL.createObjectURL(file), name, size, file } };
+    readPeaks(file).then(
+      (p) => (this.peaks = { ...this.peaks, [key]: p }),
+      (e) => console.warn('immich-video: no waveform for', name, e),
+    );
   }
 }

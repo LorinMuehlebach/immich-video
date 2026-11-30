@@ -14,7 +14,6 @@
   let v1: HTMLVideoElement;
   let img0: HTMLImageElement;
   let img1: HTMLImageElement;
-  let music: HTMLAudioElement;
   let boxW = $state(0);
   let boxH = $state(0);
   let error = $state('');
@@ -30,7 +29,7 @@
       error = e instanceof Error ? e.message : String(e);
     }
     // untrack: attach() reads the player's time; this effect must run once, not on every frame.
-    const detach = untrack(() => player.attach({ videos: [v0, v1], images: [img0, img1], music }));
+    const detach = untrack(() => player.attach({ videos: [v0, v1], images: [img0, img1] }));
     return () => {
       detach();
       renderer = null;
@@ -95,7 +94,6 @@
   <video bind:this={v1}></video>
   <img bind:this={img0} alt="" />
   <img bind:this={img1} alt="" />
-  <audio bind:this={music}></audio>
 </div>
 
 <style>

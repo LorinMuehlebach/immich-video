@@ -1,7 +1,12 @@
+<script lang="ts" module>
+  export type Tab = 'clip' | 'crop' | 'color' | 'audio' | 'music';
+</script>
+
 <script lang="ts">
   // The tools for the selected clip: Clip (order, delete, speed), Crop & rotate, Colour, Audio;
-  // and Music, for the whole project (the soundtrack and how it mixes with the clips' sound). Every change goes through `onchange` with a coalescing key, so one slider drag
-  // is one undo step.
+  // and Music: the songs on the music lanes (the selected one's volume, fades and start in the
+  // song) and how they mix with the clips' sound. Every change goes through `onchange` with a
+  // coalescing key, so one slider drag is one undo step.
   import {
     applyColorToAll,
     clipLength,
@@ -15,7 +20,9 @@
     MIN_CLIP,
     removeSoundtrack,
     setClipsVolume,
+    soundtrackLength,
     updateSoundtrack,
+    type Soundtrack,
     setSpeed,
     SPEEDS,
     setTransform,
@@ -46,21 +53,29 @@
   let {
     project,
     selectedId,
+    selectedSoundId,
+    tab,
+    ontab,
     onchange,
-    musicReady,
-    onpickmusic,
+    hasFile,
+    onselectsound,
+    onaddmusic,
+    onreplacemusic,
   }: {
     project: Project;
     selectedId: string | null;
+    selectedSoundId: string | null;
+    tab: Tab;
+    ontab: (tab: Tab) => void;
     onchange: (next: Project, key?: string) => void;
-    /** The soundtrack's file is at hand (or there is no soundtrack). */
-    musicReady: boolean;
-    /** A song file was picked: to add, replace, or find the soundtrack's file again. */
-    onpickmusic: (file: File) => void;
+    /** The soundtrack's file is on this device. */
+    hasFile: (st: Soundtrack) => boolean;
+    onselectsound: (id: string) => void;
+    /** Pick a song to add at the playhead. */
+    onaddmusic: () => void;
+    /** Pick a file for soundtrack `id`: another song, or its own file again on this device. */
+    onreplacemusic: (id: string) => void;
   } = $props();
-
-  type Tab = 'clip' | 'crop' | 'color' | 'audio' | 'music';
-  let tab = $state<Tab>('clip');
 
   const index = $derived(project.clips.findIndex((c) => c.id === selectedId));
   const clip = $derived(index >= 0 ? project.clips[index]! : null);
@@ -74,8 +89,7 @@
   ];
 
 
-  let musicInput: HTMLInputElement;
-  const pickMusic = () => musicInput.click();
+  const sound = $derived(project.soundtracks.find((s) => s.id === selectedSoundId) ?? null);
   /** The clips' own sound level, as the first video clip has it. */
   const originalVolume = $derived(project.clips.find((c) => c.kind === 'video')?.audio.volume ?? 1);
   const percent = (v: number) => `${Math.round(v)} %`;
@@ -86,94 +100,99 @@
 </script>
 
 <nav class="tabs" aria-label="Tools">
-  <button class:active={tab === 'clip'} onclick={() => (tab = 'clip')}><Icon path={mdiFilmstrip} /><span>Clip</span></button>
-  <button class:active={tab === 'crop'} onclick={() => (tab = 'crop')}><Icon path={mdiCropRotate} /><span>Crop</span></button>
-  <button class:active={tab === 'color'} onclick={() => (tab = 'color')}><Icon path={mdiPaletteOutline} /><span>Colour</span></button>
-  <button class:active={tab === 'audio'} onclick={() => (tab = 'audio')}><Icon path={mdiVolumeHigh} /><span>Audio</span></button>
-  <button class:active={tab === 'music'} onclick={() => (tab = 'music')}><Icon path={mdiMusicNote} /><span>Music</span></button>
+  <button class:active={tab === 'clip'} onclick={() => ontab('clip')}><Icon path={mdiFilmstrip} /><span>Clip</span></button>
+  <button class:active={tab === 'crop'} onclick={() => ontab('crop')}><Icon path={mdiCropRotate} /><span>Crop</span></button>
+  <button class:active={tab === 'color'} onclick={() => ontab('color')}><Icon path={mdiPaletteOutline} /><span>Colour</span></button>
+  <button class:active={tab === 'audio'} onclick={() => ontab('audio')}><Icon path={mdiVolumeHigh} /><span>Audio</span></button>
+  <button class:active={tab === 'music'} onclick={() => ontab('music')}><Icon path={mdiMusicNote} /><span>Music</span></button>
 </nav>
-
-<input
-  type="file"
-  accept="audio/*"
-  hidden
-  bind:this={musicInput}
-  onchange={(e) => {
-    const file = e.currentTarget.files?.[0];
-    e.currentTarget.value = '';
-    if (file) onpickmusic(file);
-  }}
-/>
 
 <section class="panel">
   {#if tab === 'music'}
-    {@const st = project.soundtrack}
-    {#if !st}
-      <p class="hint">Add a song from this device. It plays under the whole video, with the clips’ own sound.</p>
+    {#if !project.soundtracks.length}
+      <p class="hint">Add songs from this device. Each sits on a music lane under the clips: move it, trim it and fade it there.</p>
       <div class="row center">
-        <button class="primary" onclick={pickMusic}><Icon path={mdiMusicNotePlus} /><span>Add music</span></button>
+        <button class="primary" onclick={onaddmusic}><Icon path={mdiMusicNotePlus} /><span>Add music</span></button>
       </div>
     {:else}
-      <div class="row">
-        <Icon path={mdiMusicNote} />
-        <span class="info name" title={st.name}>{st.name} · {formatTime(st.duration, 0)}</span>
-        <button onclick={pickMusic} aria-label="Replace music" title="Replace music"><Icon path={mdiSwapHorizontal} /></button>
-        <button class="danger" onclick={() => onchange(removeSoundtrack(project))} aria-label="Remove music" title="Remove music"
-          ><Icon path={mdiDeleteOutline} /></button
-        >
+      <div class="songs" role="listbox" aria-label="Music">
+        {#each project.soundtracks as st (st.id)}
+          <button class="song-row" class:active={st.id === selectedSoundId} role="option" aria-selected={st.id === selectedSoundId} onclick={() => onselectsound(st.id)}>
+            <Icon path={mdiMusicNote} size={18} />
+            <span class="name" title={st.name}>{st.name}</span>
+            <span class="when">{formatTime(st.start)}–{formatTime(st.start + soundtrackLength(st))}</span>
+            {#if !hasFile(st)}<span class="missing">not here</span>{/if}
+          </button>
+        {/each}
       </div>
-      {#if !musicReady}
-        <p class="warn">
-          This song stays on the device it was added on. <button onclick={pickMusic}>Pick “{st.name}”</button> on this device to hear it.
-        </p>
+      <div class="row">
+        <button onclick={onaddmusic}><Icon path={mdiMusicNotePlus} /><span>Add at playhead</span></button>
+      </div>
+      {#if sound}
+        {@const st = sound}
+        {@const maxFade = Math.max(Math.min(10, soundtrackLength(st) / SECOND), st.fadeIn / SECOND, st.fadeOut / SECOND)}
+        <div class="row">
+          <span class="info name" title={st.name}>{st.name} · {formatTime(st.duration, 0)}</span>
+          <button onclick={() => onreplacemusic(st.id)} aria-label="Replace music" title="Replace music"><Icon path={mdiSwapHorizontal} /></button>
+          <button class="danger" onclick={() => onchange(removeSoundtrack(project, st.id))} aria-label="Remove music" title="Remove music"
+            ><Icon path={mdiDeleteOutline} /></button
+          >
+        </div>
+        {#if !hasFile(st)}
+          <p class="warn">
+            This song stays on the device it was added on. <button onclick={() => onreplacemusic(st.id)}>Pick “{st.name}”</button> on this device to hear it.
+          </p>
+        {/if}
+        <Slider
+          label="Volume"
+          value={st.volume * 100}
+          min={0}
+          max={200}
+          reset={100}
+          format={percent}
+          oninput={(v) => onchange(updateSoundtrack(project, st.id, { volume: v / 100 }), `svolume:${st.id}`)}
+        />
+        <Slider
+          label="Start in song"
+          value={st.in / SECOND}
+          min={0}
+          max={Math.max(0, (st.duration - MIN_CLIP) / SECOND)}
+          step={0.1}
+          format={(v) => formatTime(v * SECOND)}
+          oninput={(v) => onchange(updateSoundtrack(project, st.id, { in: Math.round(v * SECOND) }), `sin:${st.id}`)}
+        />
+        <Slider
+          label="Fade in"
+          value={st.fadeIn / SECOND}
+          min={0}
+          max={maxFade}
+          step={0.1}
+          format={seconds}
+          oninput={(v) => onchange(updateSoundtrack(project, st.id, { fadeIn: Math.round(v * SECOND) }), `sfadeIn:${st.id}`)}
+        />
+        <Slider
+          label="Fade out"
+          value={st.fadeOut / SECOND}
+          min={0}
+          max={maxFade}
+          step={0.1}
+          format={seconds}
+          oninput={(v) => onchange(updateSoundtrack(project, st.id, { fadeOut: Math.round(v * SECOND) }), `sfadeOut:${st.id}`)}
+        />
+      {:else}
+        <p class="hint small">Tap a song here or on its lane to change it.</p>
       {/if}
-      <Slider
-        label="Music"
-        value={st.volume * 100}
-        min={0}
-        max={200}
-        reset={100}
-        format={percent}
-        oninput={(v) => onchange(updateSoundtrack(project, { volume: v / 100 }), 'music:volume')}
-      />
-      <Slider
-        label="Original sound"
-        value={originalVolume * 100}
-        min={0}
-        max={200}
-        reset={100}
-        format={percent}
-        oninput={(v) => onchange(setClipsVolume(project, v / 100), 'clips:volume')}
-      />
-      <Slider
-        label="Start in song"
-        value={st.in / SECOND}
-        min={0}
-        max={Math.max(0, (st.duration - MIN_CLIP) / SECOND)}
-        step={0.1}
-        format={(v) => formatTime(v * SECOND)}
-        oninput={(v) => onchange(updateSoundtrack(project, { in: Math.round(v * SECOND) }), 'music:in')}
-      />
-      <Slider
-        label="Fade in"
-        value={st.fadeIn / SECOND}
-        min={0}
-        max={10}
-        step={0.1}
-        format={seconds}
-        oninput={(v) => onchange(updateSoundtrack(project, { fadeIn: Math.round(v * SECOND) }), 'music:fadein')}
-      />
-      <Slider
-        label="Fade out"
-        value={st.fadeOut / SECOND}
-        min={0}
-        max={10}
-        step={0.1}
-        format={seconds}
-        oninput={(v) => onchange(updateSoundtrack(project, { fadeOut: Math.round(v * SECOND) }), 'music:fadeout')}
-      />
-      <p class="hint small">“Original sound” sets every clip’s volume; set single clips in Audio.</p>
     {/if}
+    <Slider
+      label="Original sound"
+      value={originalVolume * 100}
+      min={0}
+      max={200}
+      reset={100}
+      format={percent}
+      oninput={(v) => onchange(setClipsVolume(project, v / 100), 'clips:volume')}
+    />
+    <p class="hint small">“Original sound” sets every clip’s volume; set single clips in Audio, or with the knobs on a clip’s sound in the timeline.</p>
   {:else if !clip}
     <p class="hint">Tap a clip in the timeline to edit it.</p>
   {:else if tab === 'clip'}
@@ -246,7 +265,7 @@
     {#if clip.kind !== 'video'}
       <p class="hint">Photos have no sound.</p>
     {:else}
-      {@const maxFade = Math.min(5, clipLength(clip) / SECOND / 2)}
+      {@const maxFade = Math.max(Math.min(5, clipLength(clip) / SECOND / 2), clip.audio.fadeIn / SECOND, clip.audio.fadeOut / SECOND)}
       <div class="row">
         <button
           class:active={clip.audio.muted}
@@ -362,6 +381,32 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .songs {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .song-row {
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 40px;
+    font-size: 13px;
+    background: transparent;
+    text-align: left;
+  }
+  .song-row.active {
+    background: var(--panel-2);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .when {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+  }
+  .missing {
+    color: #ffd27a;
+    font-size: 11px;
   }
   .warn {
     margin: 4px 0 8px;

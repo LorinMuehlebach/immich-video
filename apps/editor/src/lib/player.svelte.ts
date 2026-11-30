@@ -6,8 +6,8 @@
 // is drawn through the WebGL renderer with the clip's look (two layers in a transition).
 //
 // Sound goes through WebAudio (iOS ignores HTMLMediaElement.volume), with one GainNode per
-// video element set from the same gain curve the export uses. The soundtrack plays in an <audio>
-// element with its own GainNode, kept in step with the playhead.
+// video element set from the same gain curve the export uses. Each soundtrack plays in an audio
+// element of its own with its own GainNode, kept in step with the playhead.
 import {
   clipGainAt,
   clipLength,
@@ -15,20 +15,25 @@ import {
   locate,
   offsetOf,
   projectDuration,
+  soundtrackEnd,
   soundtrackGainAt,
-  soundtrackLength,
   soundtrackTime,
   sourceAt,
   transitionAt,
   transitionLayers,
-  type Clip, type Location, type Micros, type Project, SECOND } from '@immich-video/timeline';
+  type Clip, type Location, type Micros, type Project, type Soundtrack, SECOND } from '@immich-video/timeline';
 import type { Layer } from '@immich-video/render';
 import { playbackUrl, thumbnailUrl } from './api.ts';
 
 export interface PlayerElements {
   videos: [HTMLVideoElement, HTMLVideoElement];
   images: [HTMLImageElement, HTMLImageElement];
-  music: HTMLAudioElement;
+}
+
+/** A soundtrack's audio element, made when it first plays. */
+interface MusicVoice {
+  el: HTMLAudioElement;
+  gain: GainNode | null;
 }
 
 /**
@@ -46,7 +51,7 @@ export interface Frame {
 const END_SLACK: Micros = 20_000;
 /** Seconds: closer than this to the target counts as there (well under a frame at 240 fps). */
 const SEEK_EPSILON = 0.001;
-/** Seconds the soundtrack may drift from the playhead while playing before it is put back. */
+/** Seconds a soundtrack may drift from the playhead while playing before it is put back. */
 const MUSIC_DRIFT = 0.2;
 
 /** Clips alternate between the two elements of each kind, so the two of a transition never share one. */
@@ -67,8 +72,10 @@ export class Player {
   #gains: GainNode[] = [];
   /** Per video element: where to seek once its current seek finished (scrubbing outruns seeks). */
   #pendingSeek: (number | null)[] = [null, null];
-  #musicUrl: string | null = null;
-  #musicGain: GainNode | null = null;
+  /** The soundtracks' files (object URLs), or null while one isn't at hand. */
+  #musicUrl: (st: Soundtrack) => string | null = () => null;
+  /** Per soundtrack id. */
+  #voices = new Map<string, MusicVoice>();
 
   constructor(project: () => Project) {
     this.#project = project;
@@ -96,7 +103,6 @@ export class Player {
       v.addEventListener('loadeddata', redraw);
     }
     for (const img of els.images) img.addEventListener('load', redraw);
-    els.music.preload = 'auto';
     this.seek(this.time);
     return () => {
       this.pause();
@@ -107,9 +113,7 @@ export class Player {
         v.load();
       }
       for (const img of els.images) img.removeEventListener('load', redraw);
-      els.music.pause();
-      els.music.removeAttribute('src');
-      els.music.load();
+      for (const id of [...this.#voices.keys()]) this.#dropVoice(id);
       void this.#audio?.close();
       this.#els = null;
     };
@@ -156,9 +160,8 @@ export class Player {
     this.#syncMusic(true);
     this.tick++;
   }
-  /** The soundtrack's audio file (an object URL), or null when the project's isn't at hand. */
-  setMusic(url: string | null): void {
-    if (url === this.#musicUrl) return;
+  /** Where the soundtracks' files are: an object URL per soundtrack, null when its file isn't at hand. */
+  setMusic(url: (st: Soundtrack) => string | null): void {
     this.#musicUrl = url;
     this.#syncMusic(true);
   }
@@ -179,7 +182,7 @@ export class Player {
     this.#ensureAudio();
     this.playing = true;
     this.#playVisible();
-    this.#syncMusic(true);
+    this.#syncMusic(true, true);
     this.#lastWall = performance.now();
     const loop = (now: number) => {
       if (!this.playing) return;
@@ -193,35 +196,89 @@ export class Player {
     this.playing = false;
     cancelAnimationFrame(this.#raf);
     for (const v of this.#els?.videos ?? []) v.pause();
-    this.#els?.music.pause();
+    for (const voice of this.#voices.values()) voice.el.pause();
   }
 
   // --- internals ---
 
   /**
-   * Puts the soundtrack where the playhead is: plays it while the project plays and the song
-   * lasts, keeps it within MUSIC_DRIFT (or exactly after a seek), and sets its gain.
+   * Puts every soundtrack where the playhead is: plays the ones under the playhead while the
+   * project plays, keeps them within MUSIC_DRIFT (or exactly after a seek), and sets their gain.
+   * With `unlock` (a Play tap), the others start and stop at once: iOS lets an element play
+   * later without a tap only once it played in one.
    */
-  #syncMusic(exact: boolean): void {
-    const m = this.#els?.music;
-    if (!m) return;
+  #syncMusic(exact: boolean, unlock = false): void {
+    if (!this.#els) return;
     const project = this.#project();
-    const st = project.soundtrack;
-    if (!st || !this.#musicUrl) {
-      if (!m.paused) m.pause();
-      return;
-    }
-    if (m.getAttribute('src') !== this.#musicUrl) m.src = this.#musicUrl;
     const ctx = this.#audio;
-    if (ctx && this.#musicGain) this.#musicGain.gain.setTargetAtTime(soundtrackGainAt(project, this.time), ctx.currentTime, 0.01);
-    if (this.time >= soundtrackLength(project)) {
-      if (!m.paused) m.pause();
-      return;
+    const live = new Set<string>();
+    for (const st of project.soundtracks) {
+      const url = this.#musicUrl(st);
+      if (!url) continue;
+      live.add(st.id);
+      const voice = this.#voice(st.id);
+      const m = voice.el;
+      if (m.getAttribute('src') !== url) m.src = url;
+      if (ctx && voice.gain) voice.gain.gain.setTargetAtTime(soundtrackGainAt(project, st, this.time), ctx.currentTime, 0.01);
+      const inside = this.time >= st.start && this.time < soundtrackEnd(project, st);
+      if (!inside) {
+        if (unlock && m.paused) {
+          m.muted = true;
+          void m.play().then(
+            () => {
+              if (!this.#playsNow(st)) m.pause();
+              m.muted = false;
+            },
+            () => (m.muted = false),
+          );
+        } else if (!m.paused) m.pause();
+        continue;
+      }
+      const target = soundtrackTime(st, this.time) / SECOND;
+      if (Math.abs(m.currentTime - target) > (exact ? 0.05 : MUSIC_DRIFT)) m.currentTime = target;
+      if (this.playing && m.paused) void m.play().catch(() => {});
+      else if (!this.playing && !m.paused) m.pause();
     }
-    const target = soundtrackTime(st, this.time) / SECOND;
-    if (Math.abs(m.currentTime - target) > (exact ? 0.05 : MUSIC_DRIFT)) m.currentTime = target;
-    if (this.playing && m.paused) void m.play().catch(() => {});
-    else if (!this.playing && !m.paused) m.pause();
+    // Soundtracks removed, or whose file went away.
+    for (const id of [...this.#voices.keys()]) if (!live.has(id)) this.#dropVoice(id);
+  }
+
+  #playsNow(st: Soundtrack): boolean {
+    const project = this.#project();
+    const now = project.soundtracks.find((s) => s.id === st.id);
+    return this.playing && !!now && this.time >= now.start && this.time < soundtrackEnd(project, now);
+  }
+
+  #voice(id: string): MusicVoice {
+    let voice = this.#voices.get(id);
+    if (!voice) {
+      const el = new Audio();
+      el.preload = 'auto';
+      voice = { el, gain: null };
+      this.#voices.set(id, voice);
+      if (this.#audio) this.#connect(voice, this.#audio);
+    }
+    return voice;
+  }
+
+  #connect(voice: MusicVoice, ctx: AudioContext): void {
+    try {
+      voice.gain = ctx.createGain();
+      voice.gain.gain.value = 0;
+      ctx.createMediaElementSource(voice.el).connect(voice.gain).connect(ctx.destination);
+    } catch (e) {
+      console.warn('immich-video: a soundtrack plays without volume control', e);
+    }
+  }
+
+  #dropVoice(id: string): void {
+    const voice = this.#voices.get(id);
+    if (!voice) return;
+    voice.el.pause();
+    voice.el.removeAttribute('src');
+    voice.el.load();
+    voice.gain?.disconnect();
+    this.#voices.delete(id);
   }
 
   /** The clips at `t`: the two of a transition, or the one there. */
@@ -340,8 +397,7 @@ export class Player {
           ctx.createMediaElementSource(v).connect(gain).connect(ctx.destination);
           return gain;
         });
-        this.#musicGain = ctx.createGain();
-        ctx.createMediaElementSource(els.music).connect(this.#musicGain).connect(ctx.destination);
+        for (const voice of this.#voices.values()) this.#connect(voice, ctx);
         this.#audio = ctx;
       } catch (e) {
         console.warn('immich-video: no WebAudio, preview plays at full volume', e);

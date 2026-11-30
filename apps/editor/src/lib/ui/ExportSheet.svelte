@@ -36,8 +36,8 @@
   }: {
     project: Project;
     anchorName: string;
-    /** The soundtrack's file, when the project has one and it is on this device. */
-    music: () => Promise<Blob | null>;
+    /** The soundtracks' files on this device, by soundtrackFileKey. */
+    music: () => Map<string, Blob>;
     /** The export is in Immich: its asset id. */
     onsaved: (assetId: string) => void;
     onclose: () => void;
@@ -192,14 +192,14 @@
     decoderFallbacks = [];
     encoderFallback = null;
     try {
-      const soundtrack = project.soundtrack ? await music() : null;
+      const musicFiles = music();
       const { file, silent, release } = await exportProject(project, {
         settings: chosen,
         signal,
         sources: {
           videoUrls: (id) => [originalUrl(id), playbackUrl(id)],
           image: loadImage,
-          soundtrack,
+          music: musicFiles,
           requestInit: { credentials: 'same-origin' },
         },
         // Rendering is most of the work; uploading gets the last 10 % of the bar.
