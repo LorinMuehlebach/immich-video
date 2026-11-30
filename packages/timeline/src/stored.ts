@@ -1,7 +1,7 @@
 // The project as stored in Immich: a JSON object in the anchor asset's metadata. Whatever comes
 // back is checked and clamped here, so a hand-edited or older value can't break the editor.
 import { DEFAULT_AUDIO, IDENTITY_TRANSFORM, MAX_IMAGE_DURATION, MAX_SPEED, MAX_TRANSITION, MIN_CLIP, MIN_SPEED, MIN_TRANSITION, canvasSize } from './defaults.ts';
-import { clipLength } from './ops.ts';
+import { clipLength, projectDuration } from './ops.ts';
 import { parseColor } from './color.ts';
 import { DEFAULT_FPS } from './frames.ts';
 import { PROJECT_VERSION, type AudioAdjust, type Canvas, type Clip, type Crop, type Project, type Rotation, type Soundtrack, type Transform, type Transition } from './types.ts';
@@ -111,19 +111,51 @@ function parseCanvas(v: unknown): Canvas {
   return { ...size, fps: valid ? { num: fps.num as number, den: fps.den as number } : { ...DEFAULT_FPS } };
 }
 
-function parseSoundtrack(v: unknown): Soundtrack | null {
+function parseSoundtrack(v: unknown, id: string): Soundtrack | null {
   if (!isObj(v) || typeof v.name !== 'string' || !v.name) return null;
   const duration = int(v.duration, 0, 0, Number.MAX_SAFE_INTEGER);
   if (duration < MIN_CLIP) return null;
+  const start = int(v.in, 0, 0, duration - MIN_CLIP);
+  const out = int(v.out, duration, start + MIN_CLIP, duration);
+  const len = out - start;
+  const fadeIn = int(v.fadeIn, 0, 0, len);
   return {
+    id: typeof v.id === 'string' && v.id ? v.id.slice(0, 64) : id,
     name: v.name.slice(0, 255),
     size: int(v.size, 0, 0, Number.MAX_SAFE_INTEGER),
     duration,
-    in: int(v.in, 0, 0, duration - MIN_CLIP),
+    start: int(v.start, 0, 0, Number.MAX_SAFE_INTEGER),
+    in: start,
+    out,
     volume: num(v.volume, 1, 0, 2),
-    fadeIn: int(v.fadeIn, 0, 0, Number.MAX_SAFE_INTEGER),
-    fadeOut: int(v.fadeOut, 0, 0, Number.MAX_SAFE_INTEGER),
+    fadeIn,
+    fadeOut: int(v.fadeOut, 0, 0, len - fadeIn),
   };
+}
+
+/**
+ * The soundtracks. Projects from before several soundtracks had one `soundtrack` playing from the
+ * project's start to its end (or the song's): it becomes one soundtrack placed the same way.
+ */
+function parseSoundtracks(value: Obj, clips: Clip[]): Soundtrack[] {
+  const out: Soundtrack[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(value.soundtracks)) {
+    value.soundtracks.forEach((raw, i) => {
+      const st = parseSoundtrack(raw, `s${i + 1}`);
+      if (!st || seen.has(st.id)) return;
+      seen.add(st.id);
+      out.push(st);
+    });
+  } else if (isObj(value.soundtrack)) {
+    const st = parseSoundtrack({ ...value.soundtrack, start: 0, out: undefined }, 'soundtrack');
+    if (st) {
+      const end = Math.max(st.in + MIN_CLIP, Math.min(st.duration, st.in + projectDuration({ clips } as Project)));
+      const fadeIn = Math.min(st.fadeIn, end - st.in);
+      out.push({ ...st, out: end, fadeIn, fadeOut: Math.min(st.fadeOut, end - st.in - fadeIn) });
+    }
+  }
+  return out;
 }
 
 /** The stored project, checked; null when it isn't one this version can read. */
@@ -144,7 +176,7 @@ export function parseProject(value: unknown): Project | null {
     canvas: parseCanvas(value.canvas),
     clips,
     // Projects from before soundtracks have none.
-    soundtrack: parseSoundtrack(value.soundtrack),
+    soundtracks: parseSoundtracks(value, clips),
   };
 }
 

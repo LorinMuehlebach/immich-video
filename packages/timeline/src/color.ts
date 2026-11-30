@@ -3,6 +3,8 @@
 // shader settings (@immich-video/render color.ts). Changes are immutable: every helper returns a
 // new ColorAdjust.
 
+import { parseLutRef, type LutRef } from './lut.ts';
+
 export const BANDS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'] as const;
 export type Band = (typeof BANDS)[number];
 export type BandValues = Record<Band, number>;
@@ -64,6 +66,8 @@ export interface ColorAdjust {
   grain: number;
   /** A movie look applied under the settings above, at lookAmount (0..100). */
   look: LookId | null;
+  /** Or a custom look: an imported .cube LUT, also at lookAmount (the editor picks one or the other). */
+  lut: LutRef | null;
   lookAmount: number;
 }
 
@@ -134,6 +138,7 @@ export function neutralColor(): ColorAdjust {
     vignette: 0,
     grain: 0,
     look: null,
+    lut: null,
     lookAmount: 100,
   };
 }
@@ -173,6 +178,7 @@ export function parseColor(v: unknown): ColorAdjust {
   c.grading.balance = num(g.balance, GRADING_PARAMS.balance);
   for (const key of Object.keys(EFFECT_PARAMS) as (keyof typeof EFFECT_PARAMS)[]) c[key] = num(o[key], EFFECT_PARAMS[key]);
   c.look = LOOK_IDS.includes(o.look as LookId) ? (o.look as LookId) : null;
+  c.lut = c.look ? null : parseLutRef(o.lut);
   c.lookAmount = num(o.lookAmount, LOOK_AMOUNT);
   return c;
 }

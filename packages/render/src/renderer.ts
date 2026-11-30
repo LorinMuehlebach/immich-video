@@ -1,6 +1,6 @@
 // Draws one frame of a clip (a video element, image, ImageBitmap or WebCodecs VideoFrame) onto
 // a canvas with the clip's crop, rotation and colour.
-import { effectiveColor, type ColorAdjust, type Transform } from '@immich-video/timeline';
+import { effectiveColor, type ColorAdjust, type CubeLut, type Transform } from '@immich-video/timeline';
 import { colorUniforms, type ColorUniforms } from './color.ts';
 import { placement, rotatedSize, straightenZoom } from './geometry.ts';
 import { FRAGMENT, VERTEX } from './shaders.ts';
@@ -44,6 +44,12 @@ export class FrameRenderer {
   #colorU: ColorUniforms | null = null;
   /** Size of the source in each texture slot, once one was drawn there. */
   #uploaded: ({ width: number; height: number } | null)[] = [null, null];
+  /**
+   * The custom looks (.cube tables) by id. A clip whose LUT isn't here renders without it.
+   * Replace the map when the library changes; its textures are made on first use.
+   */
+  luts: ReadonlyMap<string, CubeLut> = new Map();
+  #lutTextures = new Map<CubeLut, WebGLTexture>();
 
   constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false }) as WebGL2RenderingContext | null;
@@ -85,9 +91,53 @@ export class FrameRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, 256, 1, 0, gl.RED, gl.FLOAT, new Float32Array(256).map((_, i) => i / 255));
+    // Unit 2: the custom look's 3D table; a 2³ identity until a clip has one.
+    this.#lutTexture({ size: 2, data: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1]) });
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(this.#loc('tex'), 0);
     gl.uniform1i(this.#loc('toneTex'), 1);
+    gl.uniform1i(this.#loc('lutTex'), 2);
+  }
+
+  /** Binds a LUT's 3D texture to unit 2 (made once per table), leaving unit 2 active. */
+  #lutTexture(lut: CubeLut): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE2);
+    let tex = this.#lutTextures.get(lut);
+    if (tex) {
+      gl.bindTexture(gl.TEXTURE_3D, tex);
+      return;
+    }
+    // Tables of looks no longer in the library are dropped.
+    for (const [old, t] of this.#lutTextures) {
+      if (old.size > 2 && ![...this.luts.values()].includes(old)) {
+        gl.deleteTexture(t);
+        this.#lutTextures.delete(old);
+      }
+    }
+    tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_3D, tex);
+    const n = lut.size;
+    const rgba = new Float32Array(n * n * n * 4);
+    for (let i = 0; i < n * n * n; i++) {
+      rgba[i * 4] = lut.data[i * 3]!;
+      rgba[i * 4 + 1] = lut.data[i * 3 + 1]!;
+      rgba[i * 4 + 2] = lut.data[i * 3 + 2]!;
+      rgba[i * 4 + 3] = 1;
+    }
+    // Half floats: filterable everywhere WebGL2 runs. Red is fastest, so x = red, z = blue.
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, n, n, n, 0, gl.RGBA, gl.FLOAT, rgba);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+    this.#lutTextures.set(lut, tex);
+  }
+
+  /** Frees the GPU memory now rather than when the canvas is collected (browsers cap live contexts). */
+  dispose(): void {
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 
   #loc(name: string): WebGLUniformLocation | null {
@@ -193,6 +243,13 @@ export class FrameRenderer {
       gl.uniform1fv(u('mixHue'), c.mixHue);
       gl.uniform1fv(u('mixSat'), c.mixSat);
       gl.uniform1fv(u('mixLum'), c.mixLum);
+    }
+    const lut = look.color.lut && look.color.lookAmount > 0 ? this.luts.get(look.color.lut.id) : undefined;
+    gl.uniform1i(u('lut'), lut ? 1 : 0);
+    if (lut) {
+      this.#lutTexture(lut);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1f(u('lutAmount'), look.color.lookAmount / 100);
     }
     gl.uniform1i(u('tone'), c.toneIdentity ? 0 : 1);
     gl.uniform1i(u('grading'), c.grading ? 1 : 0);

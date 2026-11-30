@@ -39,7 +39,7 @@ What to check:
 - [x] Audio mix (resample to 48 kHz, `gainAt`, speed with the pitch kept, soundtrack)
 - [ ] AAC config fix checked on Safari
 - [x] Constant frame rate output (each output frame picks its source frame by time)
-- [ ] Check with variable frame rate phone videos
+- [x] Check with variable frame rate phone videos (by hand)
 - [x] Photos as still frames over their length
 - [x] Save to Immich: upload, stack with the anchor, copy date, location and albums, render link
 - [x] Download (whole file in memory)
@@ -59,10 +59,13 @@ What to check:
 ## Later
 
 - [x] Background music track (a file from the device)
+- [x] Several soundtracks on music lanes: move, trim, split, fade knobs; clip sound lane with fade knobs
+- [ ] Waveforms of the clips' own sound (needs their audio decoded)
 - [ ] Titles
 - [x] Speed changes
 - [x] Colour like immich-raw: Basic, Tone Curve, Color Mixer, Color Grading, Effects, movie looks
-- [ ] Import .cube LUTs (immich-raw has the code)
+- [x] Import .cube LUTs as custom looks (kept in the browser, named by the table's SHA-256)
+- [x] Look thumbnails: each look drawn on the clip's current frame
 - [ ] Texture / clarity / dehaze (need blurred passes)
 - [ ] Ken Burns pans on photos
 - [x] Move `packages/kit` and the front container into **immich-plugins**

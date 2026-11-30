@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createProject, insertClip, newClip, SECOND, setSoundtrack, setSpeed, setTransition, updateClip, updateSoundtrack, type Project } from '@immich-video/timeline';
+import { addSoundtrack, createProject, insertClip, newClip, SECOND, setSpeed, setTransition, soundtrackFileKey, updateClip, updateSoundtrack, type Project } from '@immich-video/timeline';
 import { MIX_RATE, mixProject, resample, timeStretch, toStereo, type Pcm } from './mix.ts';
 import { framePlan, frameTime } from './plan.ts';
 
@@ -83,7 +83,7 @@ describe('mixProject', () => {
   const at = (s: number) => Math.round(s * MIX_RATE);
 
   it('places each clip’s sound at its place, silent under photos', () => {
-    const [l, r] = mixProject(sample(), tone, null);
+    const [l, r] = mixProject(sample(), tone, () => null);
     expect(l.length).toBe(at(5));
     expect(frequency(l.subarray(0, at(2)), MIX_RATE)).toBeCloseTo(440, -1);
     expect(rms(l, at(2.05), at(2.95))).toBe(0);
@@ -93,7 +93,7 @@ describe('mixProject', () => {
   it('applies volume, mute and fades', () => {
     let p = updateClip(sample(), 'v1', (c) => ({ ...c, audio: { ...c.audio, volume: 0.5, fadeIn: SECOND } }));
     p = updateClip(p, 'v2', (c) => ({ ...c, audio: { ...c.audio, muted: true } }));
-    const [l] = mixProject(p, tone, null);
+    const [l] = mixProject(p, tone, () => null);
     const full = rms(sine(440, 1, 48_000));
     expect(rms(l, at(1.2), at(1.9))).toBeCloseTo(full * 0.5, 2);
     expect(rms(l, 0, at(0.2))).toBeLessThan(full * 0.1);
@@ -101,7 +101,7 @@ describe('mixProject', () => {
   });
   it('fades a clip’s sound out under a dissolve', () => {
     const p = setTransition(sample(), 'v1', { kind: 'dissolve', duration: SECOND / 2 });
-    const [l] = mixProject(p, tone, null);
+    const [l] = mixProject(p, tone, () => null);
     const full = rms(sine(440, 1, 48_000));
     expect(l.length).toBe(at(4.5));
     expect(rms(l, at(0.5), at(1.4))).toBeCloseTo(full, 2);
@@ -110,28 +110,44 @@ describe('mixProject', () => {
   });
   it('speeds a clip’s sound up with the clip', () => {
     const p = setSpeed(sample(), 'v1', 2); // 1 s on the timeline now
-    const [l] = mixProject(p, tone, null);
+    const [l] = mixProject(p, tone, () => null);
     expect(l.length).toBe(at(4));
     expect(frequency(l.subarray(0, at(1)), MIX_RATE)).toBeCloseTo(440, -1);
     expect(rms(l, at(1.05), at(1.95))).toBe(0); // the photo
   });
-  it('mixes the soundtrack from its start in the song, with its gain', () => {
-    let p = setSoundtrack(sample(), { name: 's.mp3', size: 1, duration: 10 * SECOND });
-    p = updateSoundtrack(p, { in: 2 * SECOND, volume: 0.5, fadeOut: 0 });
+  it('mixes a soundtrack from its start in the song, with its gain', () => {
+    let p = addSoundtrack(sample(), { name: 's.mp3', size: 1, duration: 10 * SECOND }, 0, 's1');
+    p = updateSoundtrack(p, 's1', { in: 2 * SECOND, volume: 0.5, fadeOut: 0 });
     // A song that is silent for 2 s, then a 220 Hz tone.
     const song = new Float32Array(10 * 44_100);
     song.set(sine(220, 8, 44_100), 2 * 44_100);
-    const [l] = mixProject(p, () => null, { channels: [song], sampleRate: 44_100 });
+    const [l] = mixProject(p, () => null, () => ({ channels: [song], sampleRate: 44_100 }));
     expect(frequency(l.subarray(at(2.1), at(2.9)), MIX_RATE)).toBeCloseTo(220, -1); // under the photo
     expect(rms(l, at(2.1), at(2.9))).toBeCloseTo(rms(sine(220, 1, 48_000)) * 0.5, 2);
   });
-  it('stops the soundtrack where the song ends and clips at full scale', () => {
-    let p = setSoundtrack(sample(), { name: 's.mp3', size: 1, duration: 3 * SECOND });
-    p = updateSoundtrack(p, { volume: 2, fadeOut: 0 });
+  it('stops a soundtrack where the song ends and clips at full scale', () => {
+    let p = addSoundtrack(sample(), { name: 's.mp3', size: 1, duration: 3 * SECOND }, 0, 's1');
+    p = updateSoundtrack(p, 's1', { volume: 2, fadeOut: 0 });
     const loud = { channels: [new Float32Array(3 * 48_000).fill(0.9)], sampleRate: 48_000 };
-    const [l] = mixProject(p, () => null, loud);
+    const [l] = mixProject(p, () => null, () => loud);
     expect(l.subarray(0, at(2.9)).reduce((m, v) => Math.max(m, v), 0)).toBe(1);
-    expect(rms(l, at(3.05), at(5))).toBe(0);
+    expect(rms(l, at(3.05), at(4.5))).toBe(0);
+  });
+  it('places each soundtrack at its start, each with its own file', () => {
+    let p = addSoundtrack(sample(), { name: 'a.mp3', size: 1, duration: SECOND }, SECOND, 's1');
+    p = addSoundtrack(p, { name: 'b.mp3', size: 2, duration: SECOND }, 3 * SECOND, 's2');
+    p = updateSoundtrack(updateSoundtrack(p, 's1', { fadeOut: 0 }), 's2', { fadeOut: 0 });
+    const files: Record<string, Pcm> = {
+      [soundtrackFileKey({ name: 'a.mp3', size: 1 })]: { channels: [sine(220, 1, 48_000)], sampleRate: 48_000 },
+      [soundtrackFileKey({ name: 'b.mp3', size: 2 })]: { channels: [sine(880, 1, 48_000)], sampleRate: 48_000 },
+    };
+    const [l] = mixProject(p, () => null, (key) => files[key] ?? null);
+    expect(rms(l, 0, at(0.95))).toBe(0);
+    expect(frequency(l.subarray(at(1.1), at(1.9)), MIX_RATE)).toBeCloseTo(220, -1);
+    expect(rms(l, at(2.05), at(2.95))).toBe(0);
+    expect(frequency(l.subarray(at(3.1), at(3.9)), MIX_RATE)).toBeCloseTo(880, -1);
+    // A missing file is left out.
+    expect(rms(mixProject(p, () => null, () => null)[0])).toBe(0);
   });
 });
 

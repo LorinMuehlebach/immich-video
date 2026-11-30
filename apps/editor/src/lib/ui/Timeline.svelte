@@ -4,9 +4,24 @@
   //   it has momentum on phones), and so does dragging it with the mouse;
   // - two fingers pinch to zoom (Ctrl/⌘ + wheel on desktop);
   // - tap a clip to select it; drag the selected clip's handles to trim it;
-  // - tap the button on a cut to pick a transition into the next clip.
+  // - tap the button on a cut to pick a transition into the next clip;
+  // - under the clips, each clip's own sound (its volume and fades), then the music lanes: tap a
+  //   song to select it, drag the selected one to move it (it snaps to cuts, the playhead and other
+  //   songs), drag its ends to trim it;
+  // - the knobs in the top corners of the selected clip's sound or song are its fades: drag one in
+  //   to add a fade, back to the corner to remove it, or double-tap it to switch it on or off.
   import {
+    clipGainAt,
     clipSpans,
+    cutPoints,
+    DEFAULT_FADE,
+    soundtrackEnd,
+    soundtrackGainAt,
+    soundtrackLanes,
+    soundtrackLength,
+    snapTime,
+    soundtrackFileKey,
+    type Soundtrack,
     DEFAULT_TRANSITION,
     formatTime,
     MAX_TRANSITION,
@@ -21,8 +36,9 @@
     type TransitionKind,
     SECOND,
   } from '@immich-video/timeline';
-  import { mdiContentCut, mdiGradientHorizontal, mdiPlus, mdiSquare, mdiSquareOutline }  from '@mdi/js';
+  import { mdiAlertOutline, mdiContentCut, mdiGradientHorizontal, mdiMusicNotePlus, mdiPlus, mdiSquare, mdiSquareOutline } from '@mdi/js';
   import { thumbnailUrl } from '../api.ts';
+  import { PEAKS_PER_SECOND } from '../music.svelte.ts';
   import Icon from './Icon.svelte';
   import Slider from './Slider.svelte';
 
@@ -37,6 +53,16 @@
     ontrimend,
     ontransition,
     ontransitionall,
+    selectedSoundId,
+    peaks,
+    hasFile,
+    onselectsound,
+    onselectclipsound,
+    onsoundmove,
+    onsoundtrim,
+    onsoundfade,
+    onclipfade,
+    onaddmusic,
   }: {
     project: Project;
     time: Micros;
@@ -50,9 +76,37 @@
     /** The transition from clip `id` into the next one changed (null: a plain cut). */
     ontransition: (id: string, transition: Transition | null, key?: string) => void;
     ontransitionall: (transition: Transition | null) => void;
+    /** The selected soundtrack (the clip isn't shown selected then). */
+    selectedSoundId: string | null;
+    /** Waveforms of the soundtracks' files, by soundtrackFileKey. */
+    peaks: Record<string, Float32Array>;
+    /** The soundtrack's file is on this device. */
+    hasFile: (st: Soundtrack) => boolean;
+    onselectsound: (id: string) => void;
+    /** A clip's sound was tapped. */
+    onselectclipsound: (id: string) => void;
+    /** A soundtrack was dragged to start at `start`. */
+    onsoundmove: (id: string, start: Micros) => void;
+    /** A soundtrack's edge was dragged to timeline time `t`. */
+    onsoundtrim: (id: string, edge: Edge, t: Micros) => void;
+    onsoundfade: (id: string, which: Fade, length: Micros) => void;
+    onclipfade: (id: string, which: Fade, length: Micros) => void;
+    onaddmusic: () => void;
   } = $props();
 
+  type Fade = 'fadeIn' | 'fadeOut';
+
   const HEIGHT = 64;
+  const CLIP_TOP = 28;
+  /** The clips' own sound, under them. */
+  const SOUND_TOP = CLIP_TOP + HEIGHT + 4;
+  const SOUND_H = 24;
+  /** The music lanes, under that. */
+  const MUSIC_TOP = SOUND_TOP + SOUND_H + 6;
+  const LANE_H = 36;
+  const LANE_GAP = 4;
+  /** Pixels within which a dragged song snaps. */
+  const SNAP_PX = 8;
   const MIN_PX_PER_S = 4;
   const MAX_PX_PER_S = 600;
 
@@ -66,6 +120,17 @@
   const spans = $derived(clipSpans(project));
   const px = $derived(pxPerS / SECOND); // pixels per microsecond
   const pad = $derived(viewW / 2);
+
+  // Lanes for the songs; each keeps its lane while another is dragged over it.
+  let laneMemory = new Map<string, number>();
+  let movingSound: string | null = null;
+  const lanes = $derived.by(() => {
+    const l = soundtrackLanes(project.soundtracks, laneMemory, movingSound);
+    laneMemory = l;
+    return l;
+  });
+  const laneCount = $derived(project.soundtracks.length ? Math.max(...lanes.values()) + 1 : 1);
+  const trackHeight = $derived(MUSIC_TOP + laneCount * (LANE_H + LANE_GAP) + 4);
 
   $effect(() => {
     if (pxPerS === 0 && viewW > 0 && duration > 0) pxPerS = clamp((viewW * 0.8) / (duration / SECOND), MIN_PX_PER_S, MAX_PX_PER_S);
@@ -233,6 +298,136 @@
     ontrimend();
   }
 
+  // --- songs: move, trim, fades ---
+
+  type SoundDrag =
+    | { kind: 'move'; id: string; startX: number; from: Micros; pointerId: number }
+    | { kind: 'trim'; id: string; edge: Edge; startX: number; from: Micros; pointerId: number }
+    | { kind: 'fade'; target: 'sound' | 'clip'; id: string; which: Fade; startX: number; from: Micros; pointerId: number; moved: boolean };
+  let soundDrag = $state<SoundDrag | null>(null);
+  /** For double-taps on a fade knob: which knob, when. */
+  let lastKnobTap: { key: string; at: number } | null = null;
+
+  function capture(e: PointerEvent) {
+    e.stopPropagation();
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
+  function onSoundDown(e: PointerEvent, st: Soundtrack) {
+    if (st.id !== selectedSoundId) return; // a tap selects it; swipes scrub as everywhere
+    capture(e);
+    movingSound = st.id;
+    soundDrag = { kind: 'move', id: st.id, startX: e.clientX, from: st.start, pointerId: e.pointerId };
+  }
+
+  function onSoundEdgeDown(e: PointerEvent, st: Soundtrack, edge: Edge) {
+    capture(e);
+    soundDrag = { kind: 'trim', id: st.id, edge, startX: e.clientX, from: edge === 'start' ? st.start : st.start + soundtrackLength(st), pointerId: e.pointerId };
+  }
+
+  function onKnobDown(e: PointerEvent, target: 'sound' | 'clip', id: string, which: Fade, length: Micros) {
+    capture(e);
+    soundDrag = { kind: 'fade', target, id, which, startX: e.clientX, from: length, pointerId: e.pointerId, moved: false };
+  }
+
+  /** Where a dragged song may snap: cuts, the playhead, the other songs' ends. */
+  function snapTargets(except: string): Micros[] {
+    const out = [...cutPoints(project), time];
+    for (const st of project.soundtracks) if (st.id !== except) out.push(st.start, st.start + soundtrackLength(st));
+    return out;
+  }
+
+  function onDragMove(e: PointerEvent) {
+    const d = soundDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    const dt = (e.clientX - d.startX) / px;
+    const tolerance = SNAP_PX / px;
+    if (d.kind === 'move') {
+      const st = project.soundtracks.find((s) => s.id === d.id);
+      if (!st) return;
+      const len = soundtrackLength(st);
+      const targets = snapTargets(d.id);
+      const start = d.from + dt;
+      // Snap whichever end is closer to a target.
+      const byStart = snapTime(start, targets, tolerance);
+      const byEnd = snapTime(start + len, targets, tolerance) - len;
+      const next = Math.abs(byStart - start) <= Math.abs(byEnd - start) && byStart !== start ? byStart : byEnd !== start ? byEnd : start;
+      onsoundmove(d.id, next);
+    } else if (d.kind === 'trim') {
+      onsoundtrim(d.id, d.edge, snapTime(d.from + dt, snapTargets(d.id), tolerance));
+    } else {
+      if (!d.moved && Math.abs(e.clientX - d.startX) < 4) return;
+      d.moved = true;
+      const length = Math.max(0, d.which === 'fadeIn' ? d.from + dt : d.from - dt);
+      // Back near the corner: no fade.
+      const value = length < tolerance ? 0 : length;
+      (d.target === 'sound' ? onsoundfade : onclipfade)(d.id, d.which, Math.round(value));
+    }
+  }
+
+  function onDragUp(e: PointerEvent) {
+    const d = soundDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    soundDrag = null;
+    movingSound = null;
+    if (d.kind !== 'fade' || d.moved) return;
+    // A double-tap on a knob switches its fade off, or on at DEFAULT_FADE.
+    const key = `${d.target}:${d.id}:${d.which}`;
+    const now = performance.now();
+    if (lastKnobTap?.key === key && now - lastKnobTap.at < 400) {
+      lastKnobTap = null;
+      (d.target === 'sound' ? onsoundfade : onclipfade)(d.id, d.which, d.from > 0 ? 0 : DEFAULT_FADE);
+    } else lastKnobTap = { key, at: now };
+  }
+
+  const fadeDragging = (target: 'sound' | 'clip', id: string, which: Fade) =>
+    soundDrag?.kind === 'fade' && soundDrag.moved && soundDrag.target === target && soundDrag.id === id && soundDrag.which === which;
+
+  /**
+   * A song's waveform, shaped by its volume and fades, as an SVG path in a box `points - 1` wide
+   * and 2 high (mirrored around the middle). Without the file's peaks: the gain alone.
+   */
+  function wavePath(st: Soundtrack, widthPx: number): string {
+    const wave = peaks[soundtrackFileKey(st)];
+    const n = Math.max(2, Math.min(1500, Math.round(widthPx / 2)));
+    const len = soundtrackLength(st);
+    const amp: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const offset = (len * i) / (n - 1);
+      let peak = 0.6;
+      if (wave) {
+        // The loudest peak between this point and the next.
+        const a = Math.floor(((st.in + offset) / SECOND) * PEAKS_PER_SECOND);
+        const b = Math.max(a + 1, Math.floor(((st.in + offset + len / (n - 1)) / SECOND) * PEAKS_PER_SECOND));
+        peak = 0;
+        for (let k = a; k < b && k < wave.length; k++) peak = Math.max(peak, wave[k]!);
+      }
+      amp.push(Math.min(1, peak * soundtrackGainAt(project, st, st.start + offset)) * 0.92);
+    }
+    const top = amp.map((a, i) => `${i},${(1 - a).toFixed(3)}`);
+    const bottom = amp.map((a, i) => `${i},${(1 + a).toFixed(3)}`).reverse();
+    return `M${top.join('L')}L${bottom.join('L')}Z`;
+  }
+
+  /**
+   * A clip's own sound level from the cut before it to the cut after it (its volume, fades and
+   * transitions), as an SVG polygon in a box as wide as that in seconds and 1 high (100 % at 0.45 of it, 200 % at 0.9).
+   */
+  function envelope(i: number): string {
+    const clip = project.clips[i]!;
+    const span = spans[i]!;
+    const from = span.from - span.start;
+    const to = span.to - span.start;
+    const len = span.end - span.start;
+    const dIn = i > 0 ? spans[i - 1]!.end - span.start : 0;
+    const dOut = i + 1 < spans.length ? span.end - spans[i + 1]!.start : 0;
+    // The gain is linear between these, so they draw it exactly.
+    const marks = [from, to, clip.audio.fadeIn, len - clip.audio.fadeOut, dIn, dIn / 2, len - dOut, len - dOut / 2].filter((o) => o >= from && o <= to);
+    const pts = [...new Set(marks)].sort((a, b) => a - b).map((o) => `${((o - from) / SECOND).toFixed(4)},${(1 - Math.min(2, clipGainAt(project, i, o)) * 0.45).toFixed(4)}`);
+    return `0,1 ${pts.join(' ')} ${((to - from) / SECOND).toFixed(4)},1`;
+  }
+
   // --- transitions ---
 
   const KINDS: { kind: TransitionKind | null; label: string; icon: string }[] = [
@@ -315,14 +510,14 @@
     class:dragging={drag?.moved}
     onpointerdown={onMouseDown}
   >
-    <div class="track" style:width="{duration * px + viewW}px">
+    <div class="track" style:width="{duration * px + viewW}px" style:height="{trackHeight}px">
       <div class="ruler">
         {#each ticks as tick (tick.left)}
           <span class="tick" style:left="{pad + tick.left}px">{tick.label}</span>
         {/each}
       </div>
       {#each project.clips as clip, i (clip.id)}
-        {@const selected = clip.id === selectedId}
+        {@const selected = clip.id === selectedId && !selectedSoundId}
         <div
           class="clip"
           class:selected
@@ -379,7 +574,7 @@
           class:set={!!clip.transition}
           class:open={menu?.id === clip.id}
           style:left="{pad + cut * px + shift}px"
-          style:top="{28 + HEIGHT / 2}px"
+          style:top="{CLIP_TOP + HEIGHT / 2}px"
           aria-label="Transition after clip {i + 1}: {KINDS.find((k) => k.kind === (clip.transition?.kind ?? null))!.label}"
           aria-expanded={menu?.id === clip.id}
           onpointerdown={(e) => e.stopPropagation()}
@@ -393,6 +588,137 @@
             {/if}
           </span>
         </button>
+      {/each}
+
+      <!-- Each clip's own sound, under it. -->
+      {#each project.clips as clip, i (clip.id)}
+        {@const span = spans[i]!}
+        {@const w = Math.max(2, (span.to - span.from) * px)}
+        {#if clip.kind === 'video'}
+          {@const selected = clip.id === selectedId && !selectedSoundId}
+          <div
+            class="clip-sound"
+            class:selected
+            class:muted={clip.audio.muted}
+            style:left="{pad + span.from * px}px"
+            style:width="{w}px"
+            style:top="{SOUND_TOP}px"
+            style:height="{SOUND_H}px"
+            role="button"
+            tabindex="0"
+            aria-label="Sound of clip {i + 1}"
+            onclick={() => onselectclipsound(clip.id)}
+            onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && onselectclipsound(clip.id)}
+          >
+            <svg viewBox="0 0 {Math.max(0.001, (span.to - span.from) / SECOND)} 1" preserveAspectRatio="none" aria-hidden="true">
+              <polygon points={envelope(i)} />
+            </svg>
+            {#if clip.audio.muted}
+              <span class="tag">muted</span>
+            {:else if clip.audio.volume !== 1}
+              <span class="tag">{Math.round(clip.audio.volume * 100)} %</span>
+            {/if}
+            {#if selected && !clip.audio.muted}
+              {@const len = span.end - span.start}
+              {#each [['fadeIn', clip.audio.fadeIn, span.start + clip.audio.fadeIn], ['fadeOut', clip.audio.fadeOut, span.end - clip.audio.fadeOut]] as const as [which, length, at] (which)}
+                {#if at >= span.from && at <= span.to && len > 0}
+                  <div
+                    class="knob"
+                    class:on={length > 0}
+                    style:left="{(at - span.from) * px}px"
+                    role="slider"
+                    tabindex="-1"
+                    aria-label={which === 'fadeIn' ? 'Fade in' : 'Fade out'}
+                    aria-valuenow={length}
+                    onpointerdown={(e) => onKnobDown(e, 'clip', clip.id, which, length)}
+                    onpointermove={onDragMove}
+                    onpointerup={onDragUp}
+                    onpointercancel={onDragUp}
+                  >
+                    {#if fadeDragging('clip', clip.id, which)}<span class="readout">{(length / SECOND).toFixed(1)} s</span>{/if}
+                  </div>
+                {/if}
+              {/each}
+            {/if}
+          </div>
+        {/if}
+      {/each}
+
+      <!-- Music: its own lanes, placed freely. -->
+      {#if !project.soundtracks.length}
+        <button class="add-music" style:left="{pad + Math.min(time, duration) * px}px" style:top="{MUSIC_TOP + LANE_H / 2}px" onpointerdown={(e) => e.stopPropagation()} onclick={onaddmusic}>
+          <Icon path={mdiMusicNotePlus} size={18} /><span>Add music</span>
+        </button>
+      {/if}
+      {#each project.soundtracks as st (st.id)}
+        {@const selected = st.id === selectedSoundId}
+        {@const len = soundtrackLength(st)}
+        {@const w = Math.max(2, len * px)}
+        {@const audible = soundtrackEnd(project, st) - st.start}
+        {@const missing = !hasFile(st)}
+        <div
+          class="song"
+          class:selected
+          class:missing
+          class:moving={soundDrag?.kind === 'move' && soundDrag.id === st.id}
+          style:left="{pad + st.start * px}px"
+          style:width="{w}px"
+          style:top="{MUSIC_TOP + (lanes.get(st.id) ?? 0) * (LANE_H + LANE_GAP)}px"
+          style:height="{LANE_H}px"
+          role="button"
+          tabindex="0"
+          aria-label="Music: {st.name}"
+          onclick={() => onselectsound(st.id)}
+          onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && onselectsound(st.id)}
+          onpointerdown={(e) => onSoundDown(e, st)}
+          onpointermove={onDragMove}
+          onpointerup={onDragUp}
+          onpointercancel={onDragUp}
+        >
+          <svg class="wave" viewBox="0 0 {Math.max(1, Math.min(1500, Math.round(w / 2)) - 1)} 2" preserveAspectRatio="none" aria-hidden="true">
+            <path d={wavePath(st, w)} />
+          </svg>
+          {#if audible < len}
+            <!-- Past the project's end: not heard. -->
+            <div class="past" style:left="{audible * px}px"></div>
+          {/if}
+          <span class="song-name">
+            {#if missing}<Icon path={mdiAlertOutline} size={12} />{/if}
+            {st.name}
+          </span>
+          {#if selected}
+            {#each [['fadeIn', st.fadeIn, Math.min(st.fadeIn, audible)], ['fadeOut', st.fadeOut, Math.max(0, audible - st.fadeOut)]] as const as [which, length, at] (which)}
+              <div
+                class="knob"
+                class:on={length > 0}
+                style:left="{at * px}px"
+                role="slider"
+                tabindex="-1"
+                aria-label={which === 'fadeIn' ? 'Fade in' : 'Fade out'}
+                aria-valuenow={length}
+                onpointerdown={(e) => onKnobDown(e, 'sound', st.id, which, length)}
+                onpointermove={onDragMove}
+                onpointerup={onDragUp}
+                onpointercancel={onDragUp}
+              >
+                {#if fadeDragging('sound', st.id, which)}<span class="readout">{(length / SECOND).toFixed(1)} s</span>{/if}
+              </div>
+            {/each}
+            {#each ['start', 'end'] as const as edge (edge)}
+              <div
+                class="handle small {edge}"
+                role="slider"
+                tabindex="-1"
+                aria-label={edge === 'start' ? 'Trim music start' : 'Trim music end'}
+                aria-valuenow={edge === 'start' ? st.start : st.start + len}
+                onpointerdown={(e) => onSoundEdgeDown(e, st, edge)}
+                onpointermove={onDragMove}
+                onpointerup={onDragUp}
+                onpointercancel={onDragUp}
+              ></div>
+            {/each}
+          {/if}
+        </div>
       {/each}
     </div>
   </div>
@@ -441,8 +767,9 @@
   .scroller {
     overflow-x: auto;
     overflow-y: hidden;
-    /* Horizontal swipes scroll natively; pinches are handled here (no page zoom). */
-    touch-action: pan-x;
+    /* Swipes scroll natively (sideways: scrub; up and down: the tools under it on phones);
+       pinches are handled here (no page zoom). */
+    touch-action: pan-x pan-y;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
     cursor: grab;
@@ -456,7 +783,6 @@
   }
   .track {
     position: relative;
-    height: 104px;
   }
   .ruler {
     position: absolute;
@@ -474,7 +800,7 @@
   }
   .clip {
     position: absolute;
-    top: 28px;
+    top: 28px; /* CLIP_TOP */
     border-radius: 6px;
     background-color: #2d2d2d;
     background-size: auto 100%;
@@ -582,6 +908,14 @@
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
     z-index: 20;
   }
+  /* Phones: the timeline is at the top of a scrolling area that would cut off a menu above it,
+     so the menu opens under the clips. */
+  @media not ((min-width: 900px) and (orientation: landscape)) {
+    .transition-menu {
+      bottom: auto;
+      top: 96px; /* SOUND_TOP: under the clips */
+    }
+  }
   .kinds {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -619,6 +953,158 @@
   .all {
     font-size: 13px;
     background: var(--panel);
+  }
+  .clip-sound {
+    position: absolute;
+    box-sizing: border-box;
+    border-radius: 4px;
+    background: #1d2a24;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+  .clip-sound svg,
+  .song svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .clip-sound polygon {
+    fill: #4fbf8a99;
+    stroke: #6fe0a8;
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+  }
+  .clip-sound.muted {
+    background: repeating-linear-gradient(135deg, #2a2a2a 0 4px, #222 4px 8px);
+  }
+  .clip-sound.selected,
+  .song.selected {
+    box-shadow:
+      inset 0 0 0 2px var(--accent),
+      0 0 0 1px #000;
+    z-index: 1;
+  }
+  .tag {
+    position: absolute;
+    right: 3px;
+    bottom: 2px;
+    font-size: 10px;
+    line-height: 1;
+    padding: 1px 3px;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+  }
+  .song {
+    position: absolute;
+    box-sizing: border-box;
+    border-radius: 6px;
+    background: #2a2140;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  }
+  .song.selected {
+    touch-action: none;
+    cursor: move;
+  }
+  .song.moving {
+    opacity: 0.85;
+    z-index: 4;
+  }
+  .song.missing {
+    background: repeating-linear-gradient(135deg, #3a2a10 0 6px, #2a2010 6px 12px);
+  }
+  .wave path {
+    fill: #a98bff;
+  }
+  .past {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    background: rgba(0, 0, 0, 0.6);
+    border-radius: 0 6px 6px 0;
+    pointer-events: none;
+  }
+  .song-name {
+    position: absolute;
+    left: 6px;
+    top: 2px;
+    right: 6px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 2px #000;
+    pointer-events: none;
+  }
+  .handle.small {
+    width: 16px;
+  }
+  .handle.small::after {
+    left: 6px;
+  }
+  .handle.small.start {
+    left: -16px;
+  }
+  .handle.small.end {
+    right: -16px;
+  }
+  /* A fade knob: a 28 px target around a small dot at the top of the sound. */
+  .knob {
+    position: absolute;
+    top: -8px;
+    width: 28px;
+    height: 28px;
+    margin-left: -14px;
+    touch-action: none;
+    cursor: ew-resize;
+    z-index: 5;
+  }
+  .knob::after {
+    content: '';
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    width: 12px;
+    height: 12px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid var(--accent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  }
+  .knob.on::after {
+    background: var(--accent);
+    border-color: #fff;
+  }
+  .readout {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-size: 11px;
+    white-space: nowrap;
+    background: #000c;
+    pointer-events: none;
+  }
+  .add-music {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    min-height: 32px;
+    padding: 4px 12px;
+    gap: 4px;
+    font-size: 13px;
+    border-radius: 16px;
+    background: var(--panel-2);
+    border: 1px dashed var(--line);
+    white-space: nowrap;
+    z-index: 2;
   }
   .playhead {
     position: absolute;

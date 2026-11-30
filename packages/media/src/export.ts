@@ -3,7 +3,7 @@
 //   source files ─ Mediabunny + WebCodecs decode ─ FrameRenderer (WebGL, the preview's shader)
 //     ─ WebCodecs encode ─ Mediabunny MP4
 //
-// Sound: each clip's part of its source is decoded, mixed with the soundtrack (mix.ts) and encoded
+// Sound: each clip's part of its source is decoded, mixed with the soundtracks (mix.ts) and encoded
 // alongside the pictures, a second at a time.
 //
 // The caller says where files come from (export doesn't know Immich), so this runs against any
@@ -30,7 +30,7 @@ import {
   type InputVideoTrack,
 } from 'mediabunny';
 import { FrameRenderer } from '@immich-video/render';
-import { SECOND, type Clip, type Project } from '@immich-video/timeline';
+import { SECOND, soundtrackFileKey, type Clip, type CubeLut, type Project } from '@immich-video/timeline';
 import { audioBitrate, outputCanvas, videoBitrate, type AudioCodecId, type ExportSettings, type VideoCodecId } from './settings.ts';
 import { MIX_RATE, mixProject, type Pcm } from './mix.ts';
 import { framePlan, frameTime, type ClipFrames } from './plan.ts';
@@ -40,8 +40,8 @@ export interface ExportSources {
   videoUrls(assetId: string): string[];
   /** A photo clip's picture, upright. */
   image(assetId: string): Promise<ImageBitmap>;
-  /** The soundtrack's file (needed when the project has one). */
-  soundtrack: Blob | null;
+  /** The soundtracks' files, by soundtrackFileKey (every soundtrack's file is needed). */
+  music: ReadonlyMap<string, Blob>;
   /** Request settings for the video URLs (credentials, headers). */
   requestInit?: RequestInit;
 }
@@ -56,6 +56,8 @@ export interface ExportOptions {
   /** A hardware codec failed and software is used instead (slower), told as soon as it's known. */
   onFallback?: (codec: 'decoder' | 'encoder', reason: string) => void;
   signal?: AbortSignal;
+  /** The custom looks (.cube tables) by id, for clips that use one. */
+  luts?: ReadonlyMap<string, CubeLut>;
 }
 
 export interface ExportResult {
@@ -460,7 +462,7 @@ async function decodeRange(track: InputAudioTrack, from: number, to: number, sig
   return { channels, sampleRate: rate };
 }
 
-/** Decodes a whole audio file (the soundtrack) with the browser's own decoder, at MIX_RATE. */
+/** Decodes a whole audio file (a soundtrack's) with the browser's own decoder, at MIX_RATE. */
 async function decodeFile(file: Blob): Promise<Pcm> {
   const ctx = new OfflineAudioContext(2, 1, MIX_RATE);
   const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
@@ -475,7 +477,7 @@ function sinkSize(track: InputVideoTrack, maxEdge: number): { width: number; hei
   return { width: Math.max(2, Math.round(w * scale)), height: Math.max(2, Math.round(h * scale)) };
 }
 
-export async function exportProject(edited: Project, { settings, sources, onProgress, onFallback, signal }: ExportOptions): Promise<ExportResult> {
+export async function exportProject(edited: Project, { settings, sources, onProgress, onFallback, signal, luts }: ExportOptions): Promise<ExportResult> {
   // The project as exported: its canvas at the chosen size and frame rate.
   const project: Project = { ...edited, canvas: outputCanvas(edited.canvas, settings) };
   const { width, height } = project.canvas;
@@ -484,7 +486,8 @@ export async function exportProject(edited: Project, { settings, sources, onProg
   const tries = accelerations(settings.acceleration);
   log('start', { userAgent: navigator.userAgent, settings, output: project.canvas, frames: frames.frameCount });
   if (!frames.frameCount) throw new Error('The project is empty.');
-  if (project.soundtrack && !sources.soundtrack) throw new Error(`The music file “${project.soundtrack.name}” isn’t on this device.`);
+  const missingSong = project.soundtracks.find((st) => !sources.music.has(soundtrackFileKey(st)));
+  if (missingSong) throw new Error(`The music file “${missingSong.name}” isn’t on this device.`);
   let stage: ExportStage = 'opening';
   const progress = (f: number, s: ExportStage) => {
     stage = s;
@@ -520,7 +523,7 @@ export async function exportProject(edited: Project, { settings, sources, onProg
     }
 
     // 2. The sound, whole (a few MB per minute). Without an audio encoder the video is silent.
-    const hasSound = project.clips.some((c) => c.kind === 'video' && !c.audio.muted && opened.get(c.assetId)?.audio) || !!project.soundtrack;
+    const hasSound = project.clips.some((c) => c.kind === 'video' && !c.audio.muted && opened.get(c.assetId)?.audio) || project.soundtracks.length > 0;
     let mix: [Float32Array, Float32Array] | null = null;
     if (hasSound && settings.audio) {
       const pcm = new Map<string, Pcm>();
@@ -531,8 +534,15 @@ export async function exportProject(edited: Project, { settings, sources, onProg
         progress(OPEN + (SOUND * (i + 1)) / (soundClips.length + 1), 'sound');
       }
       aborted(signal);
-      const song = project.soundtrack && sources.soundtrack ? await decodeFile(sources.soundtrack) : null;
-      mix = mixProject(project, (id) => pcm.get(id) ?? null, song);
+      // Each music file once (split soundtracks share theirs).
+      const songs = new Map<string, Pcm>();
+      for (const st of project.soundtracks) {
+        const key = soundtrackFileKey(st);
+        const file = sources.music.get(key);
+        if (file && !songs.has(key)) songs.set(key, await decodeFile(file));
+        aborted(signal);
+      }
+      mix = mixProject(project, (id) => pcm.get(id) ?? null, (key) => songs.get(key) ?? null);
     }
     progress(OPEN + SOUND, 'sound');
 
@@ -541,6 +551,7 @@ export async function exportProject(edited: Project, { settings, sources, onProg
     const codec = settings.video;
     const bitrate = videoBitrate(codec, width, height, fps, settings.quality);
     const renderer = new FrameRenderer(new OffscreenCanvas(width, height));
+    if (luts) renderer.luts = luts;
     const grabber = new FrameGrabber(renderer);
     log(`frames by "${grabber.method}"`, grabber.failures.length ? grabber.failures : '');
     const encoder = await workingEncoder(codec, bitrate, tries, renderer, grabber, fps);

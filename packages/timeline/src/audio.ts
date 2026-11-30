@@ -60,26 +60,32 @@ export function gainEnvelope(clip: Clip): GainPoint[] {
   return [...offsets].sort((a, b) => a - b).map((offset) => ({ offset, gain: gainAt(clip, offset) }));
 }
 
-/** How long the soundtrack plays from the project's start: to the project's end or the song's. */
-export function soundtrackLength(project: Project): Micros {
-  const st = project.soundtrack;
-  if (!st) return 0;
-  return Math.max(0, Math.min(projectDuration(project), st.duration - st.in));
-}
+/** Identifies a soundtrack's file: its name and size (two soundtracks may share one file). */
+export const soundtrackFileKey = (st: Pick<Soundtrack, 'name' | 'size'>): string => `${st.size}:${st.name}`;
 
-/** Where in the song timeline time `t` is. */
-export const soundtrackTime = (st: Soundtrack, t: Micros): Micros => st.in + t;
+/** Its length as placed: the part of the file that plays. */
+export const soundtrackLength = (st: Soundtrack): Micros => st.out - st.in;
+
+/** Where it stops on the timeline: at its end, or the project's when that comes first. */
+export const soundtrackEnd = (project: Project, st: Soundtrack): Micros =>
+  Math.max(st.start, Math.min(st.start + soundtrackLength(st), projectDuration(project)));
+
+/** Where in the file timeline time `t` is. */
+export const soundtrackTime = (st: Soundtrack, t: Micros): Micros => st.in + (t - st.start);
 
 /**
- * The soundtrack's gain at timeline time `t`: its volume × its fades. The fade-out ends where
- * the music stops (the project's end or the song's), so music never cuts off mid-note.
+ * A soundtrack's gain at timeline time `t`: its volume × its fades. The fade-out ends where it
+ * stops (its end, or the project's), so music never cuts off mid-note.
  */
-export function soundtrackGainAt(project: Project, t: Micros): number {
-  const st = project.soundtrack;
-  const len = soundtrackLength(project);
-  if (!st || t < 0 || t > len) return 0;
+export function soundtrackGainAt(project: Project, st: Soundtrack, t: Micros): number {
+  const end = soundtrackEnd(project, st);
+  if (t < st.start || t > end) return 0;
+  const len = end - st.start;
+  const offset = t - st.start;
+  const fadeIn = Math.min(st.fadeIn, len);
+  const fadeOut = Math.min(st.fadeOut, len - fadeIn);
   let ramp = 1;
-  if (st.fadeIn > 0 && t < st.fadeIn) ramp = Math.min(ramp, t / st.fadeIn);
-  if (st.fadeOut > 0 && t > len - st.fadeOut) ramp = Math.min(ramp, (len - t) / st.fadeOut);
+  if (fadeIn > 0 && offset < fadeIn) ramp = Math.min(ramp, offset / fadeIn);
+  if (fadeOut > 0 && offset > len - fadeOut) ramp = Math.min(ramp, (len - offset) / fadeOut);
   return st.volume * ramp;
 }

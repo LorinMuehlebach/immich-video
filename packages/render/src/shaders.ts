@@ -2,7 +2,7 @@
 // colour, after immich-raw's order:
 //   linear light: exposure, white balance
 //   OKLab: vibrance, saturation, Color Mixer (per hue band)
-//   display (sRGB): the tone curve (contrast … blacks, parametric curve, fade), Color Grading
+//   display (sRGB): a custom look (.cube LUT), the tone curve (contrast … blacks, parametric curve, fade), Color Grading
 //   then vignette and grain.
 // The CPU side (color.ts) turns the clip's settings into these uniforms. HDR sources are
 // tone-mapped by the browser before they reach the texture.
@@ -44,6 +44,9 @@ uniform float u_bandHue[8];
 uniform float u_mixHue[8];
 uniform float u_mixSat[8];
 uniform float u_mixLum[8];
+uniform bool u_lut;
+uniform float u_lutAmount;   // 0..1
+uniform highp sampler3D u_lutTex; // custom look: display sRGB -> sRGB, red along x
 uniform bool u_tone;
 uniform sampler2D u_toneTex; // 256 × 1: the display tone curve
 uniform bool u_grading;
@@ -169,8 +172,13 @@ void main() {
     lin = fromOklab(lab);
   }
 
-  // Display: tone curve, then Color Grading.
+  // Display: the custom look, tone curve, then Color Grading.
   vec3 enc = encodeSrgb(clamp(lin, 0.0, 1.0));
+  if (u_lut) {
+    float m = float(textureSize(u_lutTex, 0).x);
+    vec3 look = textureLod(u_lutTex, enc * ((m - 1.0) / m) + 0.5 / m, 0.0).rgb;
+    enc = clamp(mix(enc, look, u_lutAmount), 0.0, 1.0);
+  }
   if (u_tone) enc = vec3(tone(enc.r), tone(enc.g), tone(enc.b));
   if (u_grading) enc = colorGrade(enc);
 

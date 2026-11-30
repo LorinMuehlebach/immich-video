@@ -1,7 +1,7 @@
 // The export's sound, as plain arrays of samples (no WebAudio: OfflineAudioContext doesn't exist
 // in workers, and this keeps the mix testable). The preview plays the same mix through WebAudio
 // with the same gain curves (clipGainAt, soundtrackGainAt).
-import { clipGainAt, clipLength, clipStarts, projectDuration, SECOND, soundtrackGainAt, soundtrackLength, type Micros, type Project } from '@immich-video/timeline';
+import { clipGainAt, clipLength, clipStarts, projectDuration, SECOND, soundtrackEnd, soundtrackFileKey, soundtrackGainAt, type Micros, type Project } from '@immich-video/timeline';
 
 /** Decoded sound: one Float32Array per channel, all the same length. */
 export interface Pcm {
@@ -89,12 +89,13 @@ export function timeStretch(channels: Float32Array[], sampleRate: number, speed:
 
 /**
  * The project's whole sound track at MIX_RATE in stereo: every video clip's sound (its part of the
- * source, at its speed, with its volume and fades) at its place, plus the soundtrack.
+ * source, at its speed, with its volume and fades) at its place, plus every soundtrack at its place.
  *
  * `clipSound` gives a clip's decoded source between its `in` and `out` (null: no sound, e.g. a
- * video without an audio track); `soundtrack` the decoded song, whole.
+ * video without an audio track); `music` a soundtrack file's decoded sound, whole, by its
+ * soundtrackFileKey (null: not at hand, left out).
  */
-export function mixProject(project: Project, clipSound: (clipId: string) => Pcm | null, soundtrack: Pcm | null): [Float32Array, Float32Array] {
+export function mixProject(project: Project, clipSound: (clipId: string) => Pcm | null, music: (fileKey: string) => Pcm | null): [Float32Array, Float32Array] {
   const total = Math.ceil((projectDuration(project) * MIX_RATE) / SECOND);
   const left = new Float32Array(total);
   const right = new Float32Array(total);
@@ -117,21 +118,23 @@ export function mixProject(project: Project, clipSound: (clipId: string) => Pcm 
     }
   });
 
-  const st = project.soundtrack;
-  if (st && soundtrack && soundtrack.channels.length) {
-    const [sl, sr] = toStereo(soundtrack.channels);
-    const length = Math.min(total, toSamples(soundtrackLength(project)));
-    const step = soundtrack.sampleRate / MIX_RATE;
-    const startAt = (st.in * soundtrack.sampleRate) / SECOND;
+  for (const st of project.soundtracks) {
+    const pcm = music(soundtrackFileKey(st));
+    if (!pcm || !pcm.channels.length || st.volume === 0) continue;
+    const [sl, sr] = toStereo(pcm.channels);
+    const first = toSamples(st.start);
+    const count = Math.min(total, toSamples(soundtrackEnd(project, st))) - first;
+    const step = pcm.sampleRate / MIX_RATE;
+    const startAt = (st.in * pcm.sampleRate) / SECOND;
     const last = sl.length - 1;
-    for (let k = 0; k < length; k++) {
+    for (let k = 0; k < count; k++) {
       const x = startAt + k * step;
       const j = Math.floor(x);
       if (j >= last) break;
       const f = x - j;
-      const g = soundtrackGainAt(project, (k * SECOND) / MIX_RATE);
-      left[k]! += (sl[j]! + (sl[j + 1]! - sl[j]!) * f) * g;
-      right[k]! += (sr[j]! + (sr[j + 1]! - sr[j]!) * f) * g;
+      const g = soundtrackGainAt(project, st, st.start + (k * SECOND) / MIX_RATE);
+      left[first + k]! += (sl[j]! + (sl[j + 1]! - sl[j]!) * f) * g;
+      right[first + k]! += (sr[j]! + (sr[j + 1]! - sr[j]!) * f) * g;
     }
   }
 

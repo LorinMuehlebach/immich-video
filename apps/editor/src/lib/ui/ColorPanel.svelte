@@ -20,14 +20,29 @@
     withWheel,
     type BasicKey,
     type ColorAdjust,
+    type LutRef,
     type ColorParam,
     type LookId,
     type MixerChannel,
     type WheelId,
   } from '@immich-video/timeline';
+  import { mdiClose, mdiPlus } from '@mdi/js';
+  import { untrack } from 'svelte';
+  import { LookThumbs, type LookPreview } from '../look-thumbs.ts';
+  import { lutLibrary } from '../luts.svelte.ts';
+  import Icon from './Icon.svelte';
   import Slider from './Slider.svelte';
 
-  let { color, onchange }: { color: ColorAdjust; onchange: (next: ColorAdjust, key?: string) => void } = $props();
+  let {
+    color,
+    onchange,
+    preview,
+  }: {
+    color: ColorAdjust;
+    onchange: (next: ColorAdjust, key?: string) => void;
+    /** The clip's picture, for the look thumbnails (none without it). */
+    preview?: LookPreview;
+  } = $props();
 
   type Section = 'basic' | 'looks' | 'curve' | 'mixer' | 'grading' | 'effects';
   const SECTIONS: { id: Section; label: string }[] = [
@@ -65,14 +80,124 @@
   const set = (key: keyof ColorAdjust, value: unknown, coalesce = true) => onchange({ ...color, [key]: value } as ColorAdjust, coalesce ? `color:${key}` : undefined);
 
   function pickLook(id: LookId | null) {
-    onchange({ ...color, look: id, lookAmount: id && color.look !== id ? 100 : color.lookAmount });
+    onchange({ ...color, look: id, lut: null, lookAmount: id && color.look !== id ? 100 : color.lookAmount });
+  }
+
+  // Custom looks: .cube LUTs imported into this browser.
+  $effect(() => void lutLibrary.load());
+  let lutInput = $state<HTMLInputElement>();
+  let lutError = $state('');
+  let importing = $state(false);
+  const lutMissing = $derived(!!color.lut && !lutLibrary.list.some((l) => l.id === color.lut!.id));
+  const lookName = $derived(color.look ? LOOKS[color.look].label : (color.lut?.name ?? ''));
+
+  function pickLut(ref: LutRef) {
+    onchange({ ...color, look: null, lut: ref, lookAmount: color.lut?.id !== ref.id ? 100 : color.lookAmount });
+  }
+
+  async function importLuts(files: FileList | null) {
+    if (!files?.length) return;
+    lutError = '';
+    importing = true;
+    let last: LutRef | null = null;
+    const errors: string[] = [];
+    for (const f of files) {
+      try {
+        last = await lutLibrary.importFile(f);
+      } catch (e) {
+        errors.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    importing = false;
+    lutError = errors.join(' ');
+    if (lutInput) lutInput.value = '';
+    if (last) pickLut(last);
+  }
+
+  // Look thumbnails: the clip's picture with the current settings and each look (at full amount;
+  // the chosen one at its amount, like the preview). Drawn while the Looks section is open.
+  const canvases = new Map<string, HTMLCanvasElement>();
+  let canvasCount = $state(0);
+  let thumbs: LookThumbs | null = null;
+  let drawSeq = 0;
+  /** The thumbnails' width/height: the project's, between square and 16:9. */
+  const thumbAspect = $derived(Math.min(16 / 9, Math.max(1, preview?.aspect ?? 16 / 9)));
+
+  function thumb(node: HTMLCanvasElement, key: string) {
+    canvases.set(key, node);
+    canvasCount++;
+    return {
+      destroy() {
+        if (canvases.get(key) === node) canvases.delete(key);
+      },
+    };
+  }
+
+  function thumbColor(key: string): ColorAdjust | null {
+    if (key === 'none') return { ...color, look: null, lut: null };
+    if (key.startsWith('lut:')) {
+      const ref = lutLibrary.list.find((l) => l.id === key.slice(4));
+      return ref ? { ...color, look: null, lut: ref, lookAmount: color.lut?.id === ref.id ? color.lookAmount : 100 } : null;
+    }
+    const id = key as LookId;
+    return { ...color, look: id, lut: null, lookAmount: color.look === id ? color.lookAmount : 100 };
+  }
+
+  async function drawThumbs(p: LookPreview) {
+    const seq = ++drawSeq;
+    try {
+      thumbs ??= new LookThumbs();
+    } catch {
+      return; // no WebGL for a second canvas: the looks show as text only
+    }
+    let picture = p.frame();
+    if (!picture && !thumbs.has(p.clipId)) {
+      const img = await thumbs.still(p.still);
+      if (seq !== drawSeq || !thumbs) return;
+      if (img) picture = { source: img, width: img.naturalWidth, height: img.naturalHeight };
+    }
+    const jobs = [...canvases].flatMap(([key, canvas]) => {
+      const c = thumbColor(key);
+      return c ? [{ canvas, color: c }] : [];
+    });
+    thumbs.render(picture, p.clipId, p.transform, thumbAspect, lutLibrary.map, jobs);
+  }
+
+  $effect(() => {
+    if (section !== 'looks' || !preview) return;
+    // Redraw on a new frame, an edit, new thumbnails or a change of the custom looks.
+    const p = preview;
+    void p.tick;
+    void color;
+    void canvasCount;
+    void lutLibrary.list;
+    const timer = setTimeout(() => untrack(() => void drawThumbs(p)), thumbs ? 120 : 0);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    if (section !== 'looks') return;
+    return () => {
+      drawSeq++;
+      thumbs?.dispose();
+      thumbs = null;
+    };
+  });
+
+  async function removeLut(ref: LutRef) {
+    if (!confirm(`Remove “${ref.name}” from this browser? Clips that use it show without it until you import it again.`)) return;
+    try {
+      await lutLibrary.remove(ref.id);
+    } catch (e) {
+      lutError = e instanceof Error ? e.message : String(e);
+    }
   }
 </script>
 
 <div class="sections" role="tablist" aria-label="Colour sections">
   {#each SECTIONS as s (s.id)}
     <button role="tab" aria-selected={section === s.id} class:active={section === s.id} onclick={() => (section = s.id)}
-      >{s.label}{#if s.id === 'looks' && color.look}<span class="dot" aria-hidden="true"></span>{/if}</button
+      >{s.label}{#if s.id === 'looks' && (color.look || color.lut)}<span class="dot" aria-hidden="true"></span>{/if}</button
     >
   {/each}
 </div>
@@ -93,14 +218,36 @@
   {/each}
 {:else if section === 'looks'}
   <div class="looks">
-    <button class="look" class:active={!color.look} onclick={() => pickLook(null)}><strong>None</strong><small>your settings only</small></button>
+    <button class="look" class:active={!color.look && !color.lut} onclick={() => pickLook(null)}
+      >{#if preview}<canvas use:thumb={'none'} style:aspect-ratio={thumbAspect} aria-hidden="true"></canvas>{/if}<strong>None</strong><small>your settings only</small></button
+    >
     {#each LOOK_IDS as id (id)}
-      <button class="look" class:active={color.look === id} onclick={() => pickLook(id)}><strong>{LOOKS[id].label}</strong><small>{LOOKS[id].note}</small></button>
+      <button class="look" class:active={color.look === id} onclick={() => pickLook(id)}
+        >{#if preview}<canvas use:thumb={id} style:aspect-ratio={thumbAspect} aria-hidden="true"></canvas>{/if}<strong>{LOOKS[id].label}</strong><small>{LOOKS[id].note}</small></button
+      >
     {/each}
   </div>
-  {#if color.look}
+  <h3 class="sub">Custom looks</h3>
+  <div class="looks">
+    {#each lutLibrary.list as l (l.id)}
+      <div class="custom" class:thumbs={!!preview} class:active={color.lut?.id === l.id}>
+        <button class="look" class:active={color.lut?.id === l.id} onclick={() => pickLut(l)}
+          >{#if preview}<canvas use:thumb={`lut:${l.id}`} style:aspect-ratio={thumbAspect} aria-hidden="true"></canvas>{/if}<strong>{l.name}</strong><small>.cube LUT</small></button>
+        <button class="remove" aria-label="Remove {l.name} from this browser" title="Remove from this browser" onclick={() => removeLut(l)}><Icon path={mdiClose} size={16} /></button>
+      </div>
+    {/each}
+    {#if lutMissing && color.lut}
+      <button class="look active missing" onclick={() => lutInput?.click()}><strong>{color.lut.name}</strong><small>not in this browser: import the file again</small></button>
+    {/if}
+    <button class="look add" disabled={importing} onclick={() => lutInput?.click()}>
+      <strong><Icon path={mdiPlus} size={16} /> {importing ? 'Importing…' : 'Import .cube'}</strong><small>a 3D LUT file</small>
+    </button>
+  </div>
+  <input bind:this={lutInput} type="file" accept=".cube" multiple hidden onchange={(e) => importLuts(e.currentTarget.files)} />
+  {#if lutError}<p class="error">{lutError}</p>{/if}
+  {#if color.look || color.lut}
     <Slider
-      label="{LOOKS[color.look].label} amount"
+      label="{lookName} amount"
       value={color.lookAmount}
       min={LOOK_AMOUNT.min}
       max={LOOK_AMOUNT.max}
@@ -110,6 +257,7 @@
     />
     <p class="hint">A look works under your own settings: the other sections still change the picture on top of it.</p>
   {/if}
+  <p class="hint">Custom looks stay in this browser; the project remembers which one a clip uses. Elsewhere, import the same file again.</p>
 {:else if section === 'curve'}
   <p class="hint">The tone curve by region: the brightest parts, light midtones, dark midtones, the darkest parts.</p>
   {#each Object.entries(CURVE_PARAMS) as [key, spec] (key)}
@@ -192,19 +340,28 @@
 {/if}
 
 <style>
+  /* All six fit across a phone, and stay in view under the tool tabs while the sliders scroll
+     (ToolPanel sets --tools-sticky to where they end). */
   .sections {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    margin-bottom: 4px;
+    margin: 0 -4px 4px;
+    padding: 4px;
+    position: sticky;
+    top: var(--tools-sticky, 0px);
+    z-index: 4;
+    background: var(--panel);
   }
   .sections button {
-    flex: none;
+    min-width: 0;
     min-height: 34px;
-    padding: 4px 12px;
+    padding: 4px 2px;
     font-size: 13px;
     position: relative;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .dot {
     position: absolute;
@@ -247,9 +404,74 @@
   .look strong {
     font-size: 14px;
   }
+  .look canvas {
+    display: block;
+    width: 100%;
+    margin-bottom: 6px;
+    border-radius: 4px;
+    background: #000;
+  }
   .look small {
     color: var(--muted);
     font-size: 11px;
+  }
+  .sub {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    margin: 10px 0 4px;
+  }
+  .custom {
+    position: relative;
+    display: grid;
+  }
+  .custom .remove {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-height: 28px;
+    min-width: 28px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: var(--muted);
+  }
+  .custom .look {
+    overflow: hidden;
+  }
+  .custom .look strong {
+    padding-right: 20px;
+  }
+  .custom.thumbs .look strong {
+    padding-right: 0;
+  }
+  .custom.thumbs .remove {
+    top: 12px;
+    right: 12px;
+    min-height: 26px;
+    min-width: 26px;
+    border-radius: 13px;
+    background: rgb(0 0 0 / 0.55);
+    color: #fff;
+  }
+  .custom .look strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .look.add strong {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .missing small {
+    color: var(--danger, #e57373);
+  }
+  .error {
+    color: var(--danger, #e57373);
+    font-size: 12px;
+    margin: 4px 0;
   }
   .hint {
     color: var(--muted);

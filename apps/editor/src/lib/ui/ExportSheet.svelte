@@ -26,6 +26,7 @@
   import { originalUrl, playbackUrl, thumbnailUrl } from '../api.ts';
   import { download, renderFilename, saveRender, type SaveStep } from '../render.ts';
   import Icon from './Icon.svelte';
+  import { lutLibrary } from '../luts.svelte.ts';
 
   let {
     project,
@@ -36,8 +37,8 @@
   }: {
     project: Project;
     anchorName: string;
-    /** The soundtrack's file, when the project has one and it is on this device. */
-    music: () => Promise<Blob | null>;
+    /** The soundtracks' files on this device, by soundtrackFileKey. */
+    music: () => Map<string, Blob>;
     /** The export is in Immich: its asset id. */
     onsaved: (assetId: string) => void;
     onclose: () => void;
@@ -192,14 +193,18 @@
     decoderFallbacks = [];
     encoderFallback = null;
     try {
-      const soundtrack = project.soundtrack ? await music() : null;
+      const musicFiles = music();
+      await lutLibrary.load();
+      const missing = [...new Set(project.clips.filter((c) => c.color.lut && !lutLibrary.map.has(c.color.lut.id)).map((c) => c.color.lut!.name))];
+      if (missing.length) warnings = [...warnings, `Not in this browser, so left out: the custom look${missing.length > 1 ? 's' : ''} ${missing.join(', ')}.`];
       const { file, silent, release } = await exportProject(project, {
         settings: chosen,
         signal,
+        luts: lutLibrary.map,
         sources: {
           videoUrls: (id) => [originalUrl(id), playbackUrl(id)],
           image: loadImage,
-          soundtrack,
+          music: musicFiles,
           requestInit: { credentials: 'same-origin' },
         },
         // Rendering is most of the work; uploading gets the last 10 % of the bar.
