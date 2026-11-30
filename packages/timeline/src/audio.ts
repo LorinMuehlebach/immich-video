@@ -1,6 +1,6 @@
 // A clip's audio gain over time. The preview (WebAudio GainNode automation) and the export
 // (sample-by-sample mix) both use this, so they sound the same.
-import { clipLength, projectDuration } from './ops.ts';
+import { clipLength, overlapAfter, projectDuration } from './ops.ts';
 import type { Clip, Micros, Project, Soundtrack } from './types.ts';
 
 /** Gain at `offset` microseconds into the clip: volume × the fade-in and fade-out ramps (linear). */
@@ -14,6 +14,33 @@ export function gainAt(clip: Clip, offset: Micros): number {
   if (fadeOut > 0 && offset > len - fadeOut) ramp = Math.min(ramp, (len - offset) / fadeOut);
   return volume * ramp;
 }
+
+/**
+ * How loud a clip's own sound is in a transition, 0..1, `offset` into the clip: a dissolve
+ * crossfades the two clips, a dip fades the first out in its first half and the second in in its
+ * second half (the sound dips with the picture).
+ */
+export function transitionGain(project: Project, index: number, offset: Micros): number {
+  const clip = project.clips[index];
+  if (!clip) return 0;
+  const len = clipLength(clip);
+  let g = 1;
+  const dIn = index > 0 ? overlapAfter(project, index - 1) : 0;
+  if (dIn > 0 && offset < dIn) {
+    const p = Math.max(0, offset) / dIn;
+    g *= project.clips[index - 1]!.transition!.kind === 'dissolve' ? p : Math.max(0, 2 * p - 1);
+  }
+  const dOut = overlapAfter(project, index);
+  if (dOut > 0 && offset > len - dOut) {
+    const p = Math.min(1, (offset - (len - dOut)) / dOut);
+    g *= clip.transition!.kind === 'dissolve' ? 1 - p : Math.max(0, 1 - 2 * p);
+  }
+  return g;
+}
+
+/** A clip's gain in the project: its own volume and fades × its transitions. */
+export const clipGainAt = (project: Project, index: number, offset: Micros): number =>
+  gainAt(project.clips[index]!, offset) * transitionGain(project, index, offset);
 
 export interface GainPoint {
   /** Microseconds into the clip. */

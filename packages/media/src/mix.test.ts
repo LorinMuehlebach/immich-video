@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createProject, insertClip, newClip, SECOND, setSoundtrack, setSpeed, updateClip, updateSoundtrack, type Project } from '@immich-video/timeline';
+import { createProject, insertClip, newClip, SECOND, setSoundtrack, setSpeed, setTransition, updateClip, updateSoundtrack, type Project } from '@immich-video/timeline';
 import { MIX_RATE, mixProject, resample, timeStretch, toStereo, type Pcm } from './mix.ts';
 import { framePlan, frameTime } from './plan.ts';
 
@@ -99,6 +99,15 @@ describe('mixProject', () => {
     expect(rms(l, 0, at(0.2))).toBeLessThan(full * 0.1);
     expect(rms(l, at(3), at(5))).toBe(0);
   });
+  it('fades a clip’s sound out under a dissolve', () => {
+    const p = setTransition(sample(), 'v1', { kind: 'dissolve', duration: SECOND / 2 });
+    const [l] = mixProject(p, tone, null);
+    const full = rms(sine(440, 1, 48_000));
+    expect(l.length).toBe(at(4.5));
+    expect(rms(l, at(0.5), at(1.4))).toBeCloseTo(full, 2);
+    // Linear ramp 1 → 0 over 1.5..2 s: RMS of the ramp is 1/√3.
+    expect(rms(l, at(1.5), at(2))).toBeCloseTo(full / Math.sqrt(3), 2);
+  });
   it('speeds a clip’s sound up with the clip', () => {
     const p = setSpeed(sample(), 'v1', 2); // 1 s on the timeline now
     const [l] = mixProject(p, tone, null);
@@ -146,5 +155,35 @@ describe('framePlan', () => {
   it('keeps a last partial frame', () => {
     const p = updateClip(sample(), 'photo', (c) => ({ ...c, out: SECOND + 10_000 }));
     expect(framePlan(p).frameCount).toBe(151);
+  });
+  it('draws both clips in a dissolve, the incoming one blended over', () => {
+    const plan = framePlan(setTransition(sample(), 'photo', { kind: 'dissolve', duration: SECOND / 2 }));
+    expect(plan.frameCount).toBe(135);
+    // The photo runs 2..3 s, the second video from 2.5 s: frames 76..89 show both (at frame 75
+    // the incoming clip is fully transparent, so it isn't drawn).
+    expect(plan.clips.map((c) => [c.clipIndex, c.firstFrame, c.sourceTimes.length])).toEqual([
+      [0, 0, 60],
+      [1, 60, 30],
+      [2, 76, 59],
+    ]);
+    expect(plan.frames[74]!.map((l) => l.clipIndex)).toEqual([1]);
+    const mid = plan.frames[82]!;
+    expect(mid.map((l) => l.clipIndex)).toEqual([1, 2]);
+    expect(mid[0]!.alpha).toBe(1);
+    expect(mid[1]!.alpha).toBeGreaterThan(0.4);
+    expect(mid[1]!.alpha).toBeLessThan(0.6);
+    expect(plan.clips[2]!.sourceTimes[0]).toBe(33_333);
+  });
+  it('dips through black one clip at a time', () => {
+    const plan = framePlan(setTransition(sample(), 'v1', { kind: 'black', duration: SECOND / 2 }));
+    // Overlap 1.5..2 s (frames 45..59): the video until the middle, then the photo.
+    expect(plan.frames[50]!.map((l) => [l.clipIndex, l.dipColor])).toEqual([[0, [0, 0, 0]]]);
+    expect(plan.frames[50]!.at(0)!.dip).toBeGreaterThan(0.5);
+    expect(plan.frames[54]!.map((l) => l.clipIndex)).toEqual([1]);
+    expect(plan.clips.map((c) => [c.clipIndex, c.firstFrame, c.sourceTimes.length])).toEqual([
+      [0, 0, 53],
+      [1, 53, 22],
+      [2, 75, 60],
+    ]);
   });
 });

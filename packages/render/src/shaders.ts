@@ -31,6 +31,9 @@ uniform float u_straighten;// radians
 uniform float u_zoom;      // straighten zoom (no black corners)
 uniform vec2 u_contentPx;  // cropped picture size in pixels (for an undistorted straighten)
 uniform bool u_flip;
+uniform float u_alpha;     // < 1: drawn over the picture already there (a dissolve)
+uniform float u_dip;       // 0..1 of the way to u_dipColor (a dip to black or white)
+uniform vec3 u_dipColor;
 
 uniform float u_exposure;  // EV
 uniform bool u_balanced;
@@ -116,9 +119,13 @@ float noise(uvec3 v) {
   return float(v.x) / 4294967295.0;
 }
 
+void finish(vec3 c) {
+  outColor = vec4(mix(c, u_dipColor, u_dip), u_alpha);
+}
+
 void main() {
   vec2 p = (v_uv - u_place.xy) / u_place.zw;
-  if (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) { outColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  if (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) { finish(vec3(0.0)); return; }
 
   if (u_straighten != 0.0) {
     vec2 q = (p - 0.5) * u_contentPx;
@@ -130,7 +137,7 @@ void main() {
   vec2 r = u_crop.xy + p * u_crop.zw;
   if (u_flip) r.x = 1.0 - r.x;
   vec2 uv = unrotate(r);
-  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { outColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { finish(vec3(0.0)); return; }
 
   vec3 lin = decodeSrgb(texture(u_tex, uv).rgb);
 
@@ -182,6 +189,6 @@ void main() {
     enc += n * u_grain * 0.14 * (0.3 + 2.0 * l * (1.0 - l));
   }
 
-  outColor = vec4(clamp(enc, 0.0, 1.0), 1.0);
+  finish(clamp(enc, 0.0, 1.0));
 }
 `;

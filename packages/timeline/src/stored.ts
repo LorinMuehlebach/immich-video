@@ -1,10 +1,10 @@
 // The project as stored in Immich: a JSON object in the anchor asset's metadata. Whatever comes
 // back is checked and clamped here, so a hand-edited or older value can't break the editor.
-import { DEFAULT_AUDIO, IDENTITY_TRANSFORM, MAX_IMAGE_DURATION, MAX_SPEED, MIN_CLIP, MIN_SPEED, canvasSize } from './defaults.ts';
+import { DEFAULT_AUDIO, IDENTITY_TRANSFORM, MAX_IMAGE_DURATION, MAX_SPEED, MAX_TRANSITION, MIN_CLIP, MIN_SPEED, MIN_TRANSITION, canvasSize } from './defaults.ts';
 import { clipLength } from './ops.ts';
 import { parseColor } from './color.ts';
 import { DEFAULT_FPS } from './frames.ts';
-import { PROJECT_VERSION, type AudioAdjust, type Canvas, type Clip, type Crop, type Project, type Rotation, type Soundtrack, type Transform } from './types.ts';
+import { PROJECT_VERSION, type AudioAdjust, type Canvas, type Clip, type Crop, type Project, type Rotation, type Soundtrack, type Transform, type Transition } from './types.ts';
 
 /** Metadata key on the anchor asset holding the project. */
 export const PROJECT_KEY = 'immich-video.project';
@@ -43,6 +43,10 @@ function parseTransform(v: unknown): Transform {
   return { crop: parseCrop(v.crop), rotate, straighten: num(v.straighten, 0, -45, 45), flipH: v.flipH === true };
 }
 
+function parseTransition(v: unknown): Transition | null {
+  if (!isObj(v) || !(['dissolve', 'black', 'white'] as const).includes(v.kind as Transition['kind'])) return null;
+  return { kind: v.kind as Transition['kind'], duration: int(v.duration, MIN_TRANSITION, MIN_TRANSITION, MAX_TRANSITION) };
+}
 
 function parseAudio(v: unknown): AudioAdjust {
   if (!isObj(v)) return { ...DEFAULT_AUDIO };
@@ -87,6 +91,8 @@ function parseClip(v: unknown): Clip | null {
     transform: parseTransform(v.transform),
     color: parseColor(v.color),
     audio,
+    // Projects from before transitions have plain cuts.
+    transition: parseTransition(v.transition),
   };
   const len = clipLength(clip);
   audio.fadeIn = Math.min(audio.fadeIn, len);

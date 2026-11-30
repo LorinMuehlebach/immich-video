@@ -1,7 +1,7 @@
 // The export's sound, as plain arrays of samples (no WebAudio: OfflineAudioContext doesn't exist
 // in workers, and this keeps the mix testable). The preview plays the same mix through WebAudio
-// with the same gain curves (gainAt, soundtrackGainAt).
-import { clipLength, clipStarts, gainAt, projectDuration, SECOND, soundtrackGainAt, soundtrackLength, type Micros, type Project } from '@immich-video/timeline';
+// with the same gain curves (clipGainAt, soundtrackGainAt).
+import { clipGainAt, clipLength, clipStarts, projectDuration, SECOND, soundtrackGainAt, soundtrackLength, type Micros, type Project } from '@immich-video/timeline';
 
 /** Decoded sound: one Float32Array per channel, all the same length. */
 export interface Pcm {
@@ -111,7 +111,7 @@ export function mixProject(project: Project, clipSound: (clipId: string) => Pcm 
     // Never past the clip's end on the timeline (rounding, or a source longer than its in..out).
     const count = Math.min(l.length, toSamples(starts[i]! + clipLength(clip)) - first, total - first);
     for (let k = 0; k < count; k++) {
-      const g = gainAt(clip, (k * SECOND) / MIX_RATE);
+      const g = clipGainAt(project, i, (k * SECOND) / MIX_RATE);
       left[first + k]! += l[k]! * g;
       right[first + k]! += r[k]! * g;
     }

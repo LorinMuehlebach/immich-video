@@ -9,7 +9,7 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
 
 | | Status |
 |---|---|
-| `npm test` (137 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
+| `npm test` (152 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
 | Editor against a real Immich | works against the local Docker stack (by hand in Chromium/Firefox, and headless Chromium on the GPU) |
 | Export (MP4 to Immich or download) | works in Chromium and Firefox (non-Snap); checked with ffprobe: frames, speeds, photos, fades, soundtrack, 2-minute 4K → 1080p |
 | Colour (immich-raw-style panels, movie looks) | renders in headless Chromium (neutral = identical pixels; looks sheet checked by eye); **not tried by hand in the editor yet** |
@@ -19,6 +19,13 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
 | Chaining immich-video → immich-raw → Immich | not tested |
 
 ### Latest changes
+
+- **Transitions** (button on each cut in the timeline): dissolve, dip to black, dip to white,
+  0.1–3 s, "Apply to all cuts". Clips overlap (`clip.transition`, `overlapAfter`, `clipSpans`,
+  `transitionAt` in `timeline/src/ops.ts`). Preview: clips alternate between the two
+  `<video>`/`<img>` elements and the renderer draws two layers (`Layer`: slot, alpha, dip).
+  Export: `plan.ts` gives each frame's layers; each clip has its own `CanvasSink` while it shows.
+  Checked headless (preview in Chromium, export frames with ffmpeg); not by hand yet.
 
 - **Sliders like immich-raw** (`ui/Slider.svelte`): one row (label, track, value); double-click
   or double-tap the label or track to reset, click the value to type one, Shift+arrows ×10.

@@ -46,6 +46,18 @@ export interface AudioAdjust {
 
 export type ClipKind = 'video' | 'image';
 
+/**
+ * How one clip passes into the next: `dissolve` blends the two, `black` and `white` fade the
+ * first out to that colour and the second in from it. The clips overlap by the transition's
+ * length (the project gets that much shorter), with the cut in the middle.
+ */
+export type TransitionKind = 'dissolve' | 'black' | 'white';
+
+export interface Transition {
+  kind: TransitionKind;
+  duration: Micros;
+}
+
 export interface ClipSource {
   /** Length of the source video; null for a photo (any length). */
   duration: Micros | null;
@@ -70,6 +82,8 @@ export interface Clip {
   transform: Transform;
   color: ColorAdjust;
   audio: AudioAdjust;
+  /** Into the next clip; null: a plain cut. Ignored on the last clip. */
+  transition: Transition | null;
 }
 
 export interface Canvas {

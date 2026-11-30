@@ -52,7 +52,7 @@ What to check:
 - [ ] Crop handles on the preview (presets only for now)
 - [ ] Snap trims to the playhead and to other cuts, with haptics on Android
 - [ ] Filmstrip thumbnails along each clip (one thumbnail repeated for now)
-- [ ] Cross-dissolve between clips
+- [x] Transitions between clips: dissolve, dip to black or white (button on each cut)
 - [ ] Find a missing clip (asset deleted) and offer to remove it
 
 ## Later

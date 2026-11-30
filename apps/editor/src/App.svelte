@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     clipLength,
+    clipStarts,
     formatTime,
     frameDuration,
     insertClip,
@@ -8,7 +9,9 @@
     newClip,
     removeClip,
     snapToFrame,
+    setAllTransitions,
     setSoundtrack,
+    setTransition,
     splitAt,
     stepFrames,
     trimClip,
@@ -120,8 +123,7 @@
     // Show the frame at the edge being dragged.
     const i = next.clips.findIndex((c) => c.id === id);
     if (i < 0) return;
-    let start = 0;
-    for (let k = 0; k < i; k++) start += clipLength(next.clips[k]!);
+    const start = clipStarts(next)[i]!;
     const clip = next.clips[i]!;
     player.seek(edge === 'start' ? start : start + clipLength(clip) - frameDuration(next.canvas.fps));
   }
@@ -254,6 +256,8 @@
         onselect={(id) => (selectedId = id)}
         ontrim={trim}
         ontrimend={() => {}}
+        ontransition={(id, t, key) => project && commit(setTransition(project, id, t), key)}
+        ontransitionall={(t) => project && commit(setAllTransitions(project, t))}
       />
     </main>
 

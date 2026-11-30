@@ -33,7 +33,7 @@ import { FrameRenderer } from '@immich-video/render';
 import { SECOND, type Clip, type Project } from '@immich-video/timeline';
 import { audioBitrate, outputCanvas, videoBitrate, type AudioCodecId, type ExportSettings, type VideoCodecId } from './settings.ts';
 import { MIX_RATE, mixProject, type Pcm } from './mix.ts';
-import { framePlan, frameTime } from './plan.ts';
+import { framePlan, frameTime, type ClipFrames } from './plan.ts';
 
 export interface ExportSources {
   /** URLs to try for a video clip's file, best first (e.g. the original, then a transcoded copy). */
@@ -593,16 +593,27 @@ export async function exportProject(edited: Project, { settings, sources, onProg
       progress(OPEN + SOUND + (PICTURES * done) / frames.frameCount, 'pictures');
     };
 
-    for (const run of frames.clips) {
-      const clip: Clip = project.clips[run.clipIndex]!;
+    // Each clip's frames come from its own source, opened when its first frame is due and
+    // closed after its last; in a transition two are open at once and drawn over each other.
+    interface Reader {
+      clip: Clip;
+      run: ClipFrames;
+      /** The next frame's picture; null when the source has none there (before its first frame). */
+      next: () => Promise<Picture | null>;
+      close: () => Promise<void>;
+      read: number;
+      drewAny: boolean;
+    }
+    type Picture = { source: HTMLCanvasElement | OffscreenCanvas | ImageBitmap; width: number; height: number };
+    const runs = new Map(frames.clips.map((r) => [r.clipIndex, r]));
+    const readers = new Map<number, Reader>();
+    const openReader = (clipIndex: number): Reader => {
+      const clip: Clip = project.clips[clipIndex]!;
+      const run = runs.get(clipIndex)!;
       if (clip.kind === 'image') {
         const img = images.get(clip.assetId)!;
-        for (let i = 0; i < run.sourceTimes.length; i++) {
-          aborted(signal);
-          renderer.draw(img, img.width, img.height, clip, aspect, frameTime(frames, run.firstFrame + i) / SECOND);
-          await emit(run.firstFrame + i);
-        }
-        continue;
+        const picture = { source: img, width: img.width, height: img.height };
+        return { clip, run, next: async () => picture, close: async () => {}, read: 0, drewAny: false };
       }
       const { video: track, decoder } = opened.get(clip.assetId)!;
       const sink = new CanvasSink(track, {
@@ -612,18 +623,53 @@ export async function exportProject(edited: Project, { settings, sources, onProg
         decoderOptions: { hardwareAcceleration: decoder.acceleration },
       });
       // A hair past each frame's time, so rounding to whole microseconds never picks the frame before.
-      const times = run.sourceTimes.map((t) => (t + 2) / SECOND);
-      let i = 0;
-      let drewAny = false;
-      for await (const frame of sink.canvasesAtTimestamps(times)) {
+      const it = sink.canvasesAtTimestamps(run.sourceTimes.map((t) => (t + 2) / SECOND))[Symbol.asyncIterator]();
+      return {
+        clip,
+        run,
+        next: async () => {
+          const r = await it.next();
+          const c = r.done ? null : r.value?.canvas;
+          return c ? { source: c, width: c.width, height: c.height } : null;
+        },
+        close: async () => {
+          await it.return?.(undefined);
+        },
+        read: 0,
+        drewAny: false,
+      };
+    };
+
+    try {
+      for (let k = 0; k < frames.frameCount; k++) {
         aborted(signal);
-        // Before the source's first frame there is none: repeat the last picture (black at the start).
-        if (frame) {
-          renderer.draw(frame.canvas, frame.canvas.width, frame.canvas.height, clip, aspect, frameTime(frames, run.firstFrame + i) / SECOND);
-          drewAny = true;
-        } else if (!drewAny || !renderer.redraw(clip, aspect, frameTime(frames, run.firstFrame + i) / SECOND)) renderer.clear();
-        await emit(run.firstFrame + i++);
+        const layers = frames.frames[k]!;
+        const time = frameTime(frames, k) / SECOND;
+        let drew = false;
+        for (const layer of layers) {
+          let reader = readers.get(layer.clipIndex);
+          if (!reader) readers.set(layer.clipIndex, (reader = openReader(layer.clipIndex)));
+          const look = { slot: (layer.clipIndex % 2) as 0 | 1, alpha: layer.alpha, dip: layer.dip, dipColor: layer.dipColor };
+          const frame = await reader.next();
+          reader.read++;
+          if (frame) {
+            renderer.draw(frame.source, frame.width, frame.height, reader.clip, aspect, time, look);
+            reader.drewAny = true;
+            drew = true;
+          } else if (reader.drewAny && renderer.redraw(reader.clip, aspect, time, look)) {
+            // Before the source's first frame there is none: repeat the last picture.
+            drew = true;
+          } else if (!drew) renderer.clear();
+          if (reader.read >= reader.run.sourceTimes.length) {
+            await reader.close();
+            readers.delete(layer.clipIndex);
+          }
+        }
+        if (!layers.length) renderer.clear();
+        await emit(k);
       }
+    } finally {
+      for (const r of readers.values()) await r.close().catch(() => {});
     }
     await sendSoundUntil(Infinity);
 

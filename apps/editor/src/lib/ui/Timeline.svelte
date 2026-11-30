@@ -3,9 +3,28 @@
   // - the playhead stays in the centre; swiping the strip under it scrubs (native scrolling, so
   //   it has momentum on phones), and so does dragging it with the mouse;
   // - two fingers pinch to zoom (Ctrl/⌘ + wheel on desktop);
-  // - tap a clip to select it; drag the selected clip's handles to trim it.
-  import { clipLength, clipStarts, formatTime, projectDuration, type Clip, type Edge, type Micros, type Project, SECOND } from '@immich-video/timeline';
+  // - tap a clip to select it; drag the selected clip's handles to trim it;
+  // - tap the button on a cut to pick a transition into the next clip.
+  import {
+    clipSpans,
+    DEFAULT_TRANSITION,
+    formatTime,
+    MAX_TRANSITION,
+    MIN_TRANSITION,
+    overlapAfter,
+    projectDuration,
+    type Clip,
+    type Edge,
+    type Micros,
+    type Project,
+    type Transition,
+    type TransitionKind,
+    SECOND,
+  } from '@immich-video/timeline';
+  import { mdiContentCut, mdiGradientHorizontal, mdiPlus, mdiSquare, mdiSquareOutline }  from '@mdi/js';
   import { thumbnailUrl } from '../api.ts';
+  import Icon from './Icon.svelte';
+  import Slider from './Slider.svelte';
 
   let {
     project,
@@ -16,6 +35,8 @@
     onselect,
     ontrim,
     ontrimend,
+    ontransition,
+    ontransitionall,
   }: {
     project: Project;
     time: Micros;
@@ -26,6 +47,9 @@
     /** A handle moved: the clip's new edge, as a time in its source. */
     ontrim: (id: string, edge: Edge, sourceTime: Micros) => void;
     ontrimend: () => void;
+    /** The transition from clip `id` into the next one changed (null: a plain cut). */
+    ontransition: (id: string, transition: Transition | null, key?: string) => void;
+    ontransitionall: (transition: Transition | null) => void;
   } = $props();
 
   const HEIGHT = 64;
@@ -38,7 +62,8 @@
   let pxPerS = $state(0);
 
   const duration = $derived(projectDuration(project));
-  const starts = $derived(clipStarts(project));
+  // Each clip is drawn from the cut before it to the cut after it (a cut in a transition is in its middle).
+  const spans = $derived(clipSpans(project));
   const px = $derived(pxPerS / SECOND); // pixels per microsecond
   const pad = $derived(viewW / 2);
 
@@ -75,6 +100,7 @@
       return;
     }
     if (!userScrolling) return;
+    menu = null;
     onseek(clamp(scroller.scrollLeft / px, 0, duration));
     // Momentum scrolling continues after the finger lifts; the user owns the scroll until it stops.
     releaseSoon();
@@ -207,6 +233,49 @@
     ontrimend();
   }
 
+  // --- transitions ---
+
+  const KINDS: { kind: TransitionKind | null; label: string; icon: string }[] = [
+    { kind: null, label: 'Cut', icon: mdiContentCut },
+    { kind: 'dissolve', label: 'Dissolve', icon: mdiGradientHorizontal },
+    { kind: 'black', label: 'Black', icon: mdiSquare },
+    { kind: 'white', label: 'White', icon: mdiSquareOutline },
+  ];
+  const iconOf = (t: Transition | null) => KINDS.find((k) => k.kind === (t?.kind ?? null))!.icon;
+
+  let root: HTMLDivElement;
+  let menu = $state<{ id: string; left: number } | null>(null);
+  const menuClip = $derived(menu ? project.clips.find((c) => c.id === menu!.id) ?? null : null);
+  /** The length a newly picked transition gets: the last one chosen. */
+  let lastDuration = DEFAULT_TRANSITION;
+
+  function openMenu(e: MouseEvent, clip: Clip) {
+    e.stopPropagation();
+    if (menu?.id === clip.id) {
+      menu = null;
+      return;
+    }
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const outer = root.getBoundingClientRect();
+    menu = { id: clip.id, left: box.left + box.width / 2 - outer.left };
+  }
+
+  function pick(kind: TransitionKind | null) {
+    if (!menuClip) return;
+    const duration = menuClip.transition?.duration ?? lastDuration;
+    ontransition(menuClip.id, kind ? { kind, duration } : null);
+  }
+
+  function setDuration(seconds: number) {
+    if (!menuClip?.transition) return;
+    lastDuration = Math.round(seconds * SECOND);
+    ontransition(menuClip.id, { ...menuClip.transition, duration: lastDuration }, `transition:${menuClip.id}`);
+  }
+
+  function onWindowDown(e: PointerEvent) {
+    if (menu && !(e.target as HTMLElement).closest?.('.transition-menu, .junction')) menu = null;
+  }
+
   // --- ruler ---
 
   const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
@@ -219,9 +288,15 @@
   });
 </script>
 
-<svelte:window onpointermove={onMouseMove} onpointerup={onMouseUp} onpointercancel={onMouseUp} />
+<svelte:window
+  onpointermove={onMouseMove}
+  onpointerup={onMouseUp}
+  onpointercancel={onMouseUp}
+  onpointerdown={onWindowDown}
+  onkeydown={(e) => e.key === 'Escape' && (menu = null)}
+/>
 
-<div class="timeline" bind:clientWidth={viewW}>
+<div class="timeline" bind:clientWidth={viewW} bind:this={root}>
   <div
     class="scroller"
     class:playing
@@ -252,8 +327,8 @@
           class="clip"
           class:selected
           class:image={clip.kind === 'image'}
-          style:left="{pad + starts[i]! * px}px"
-          style:width="{Math.max(2, clipLength(clip) * px)}px"
+          style:left="{pad + spans[i]!.from * px}px"
+          style:width="{Math.max(2, (spans[i]!.to - spans[i]!.from) * px)}px"
           style:height="{HEIGHT}px"
           style:background-image="url({thumbnailUrl(clip.assetId)})"
           role="button"
@@ -291,9 +366,69 @@
           {/if}
         </div>
       {/each}
+      {#each project.clips.slice(0, -1) as clip, i (clip.id)}
+        {@const cut = spans[i]!.to}
+        <!-- Beside the selected clip's trim handle rather than on it. -->
+        {@const shift = clip.id === selectedId ? 22 : project.clips[i + 1]!.id === selectedId ? -22 : 0}
+        {@const overlap = overlapAfter(project, i)}
+        {#if overlap > 0}
+          <div class="overlap" style:left="{pad + (cut - overlap / 2) * px}px" style:width="{overlap * px}px" style:height="{HEIGHT}px" aria-hidden="true"></div>
+        {/if}
+        <button
+          class="junction"
+          class:set={!!clip.transition}
+          class:open={menu?.id === clip.id}
+          style:left="{pad + cut * px + shift}px"
+          style:top="{28 + HEIGHT / 2}px"
+          aria-label="Transition after clip {i + 1}: {KINDS.find((k) => k.kind === (clip.transition?.kind ?? null))!.label}"
+          aria-expanded={menu?.id === clip.id}
+          onpointerdown={(e) => e.stopPropagation()}
+          onclick={(e) => openMenu(e, clip)}
+        >
+          <span class="dot">
+            {#if clip.transition?.kind === 'black' || clip.transition?.kind === 'white'}
+              <span class="swatch small {clip.transition.kind}"></span>
+            {:else}
+              <Icon path={clip.transition ? iconOf(clip.transition) : mdiPlus} size={14} />
+            {/if}
+          </span>
+        </button>
+      {/each}
     </div>
   </div>
   <div class="playhead" aria-hidden="true"></div>
+  {#if menu && menuClip}
+    {@const current = menuClip.transition}
+    <div class="transition-menu" role="dialog" aria-label="Transition" style:left="{Math.min(Math.max(8, menu.left - 150), Math.max(8, viewW - 308))}px">
+      <div class="kinds">
+        {#each KINDS as k (k.label)}
+          <button class:active={(current?.kind ?? null) === k.kind} onclick={() => pick(k.kind)}>
+            {#if k.kind === 'black' || k.kind === 'white'}
+              <span class="swatch {k.kind}"></span>
+            {:else}
+              <Icon path={k.icon} size={20} />
+            {/if}
+            <span>{k.label}</span>
+          </button>
+        {/each}
+      </div>
+      {#if current}
+        <Slider
+          label="Duration"
+          value={current.duration / SECOND}
+          min={MIN_TRANSITION / SECOND}
+          max={MAX_TRANSITION / SECOND}
+          step={0.1}
+          reset={DEFAULT_TRANSITION / SECOND}
+          format={(v) => `${v.toFixed(1)} s`}
+          oninput={setDuration}
+        />
+      {/if}
+      <button class="all" onclick={() => { ontransitionall(current); menu = null; }}>
+        {current ? 'Apply to all cuts' : 'Remove all transitions'}
+      </button>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -393,6 +528,97 @@
   .handle.end {
     right: -22px;
     border-radius: 0 8px 8px 0;
+  }
+  .overlap {
+    position: absolute;
+    top: 28px;
+    margin: 0;
+    background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0 4px, rgba(0, 0, 0, 0.25) 4px 8px);
+    border-radius: 3px;
+    pointer-events: none;
+    z-index: 2;
+  }
+  /* A 44 px target around a small dot on the cut. */
+  .junction {
+    position: absolute;
+    width: 44px;
+    height: 44px;
+    min-width: 0;
+    min-height: 0;
+    margin: -22px 0 0 -22px;
+    padding: 0;
+    background: transparent;
+    border-radius: 50%;
+    z-index: 3;
+  }
+  .junction .dot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: #f2f2f2;
+    color: #111;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  }
+  .junction.set .dot,
+  .junction.open .dot {
+    background: var(--accent);
+    color: #fff;
+  }
+  .transition-menu {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    width: 300px;
+    max-width: calc(100% - 16px);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 12px;
+    background: var(--panel-2);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+    z-index: 20;
+  }
+  .kinds {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+  .kinds button {
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 6px 0;
+    font-size: 12px;
+    background: var(--panel);
+  }
+  .kinds button.active {
+    background: var(--accent);
+    color: #fff;
+  }
+  .swatch {
+    width: 18px;
+    height: 18px;
+    margin: 1px;
+    border-radius: 4px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
+  }
+  .swatch.small {
+    width: 12px;
+    height: 12px;
+  }
+  .swatch.black {
+    background: #000;
+  }
+  .swatch.white {
+    background: #fff;
+  }
+  .all {
+    font-size: 13px;
+    background: var(--panel);
   }
   .playhead {
     position: absolute;

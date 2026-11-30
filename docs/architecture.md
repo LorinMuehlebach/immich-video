@@ -18,6 +18,11 @@ deploy/            Dockerfile and nginx template.
 
 - **One magnetic track.** Clips sit end to end with no gaps. Moving or deleting a clip closes
   the gap.
+- **Transitions overlap clips.** `clip.transition` (dissolve, dip to black, dip to white, with a
+  length) goes into the next clip. The two clips overlap by its length, at most half of either
+  clip, so the project gets shorter; the cut counts as the middle of the overlap (`clipSpans`,
+  `locate`). `transitionAt` gives both clips at a time, `transitionLayers` how each is drawn and
+  `transitionGain` how their sound crossfades (a dip fades the sound out and in with the picture).
 - **Integer microseconds.** All times use them, which avoids float drift. Splits and trims snap
   to the project's frame rate (`frames.ts`).
 - **Clips point to Immich asset ids, never to files.** A clip has an in point, an out point, a
@@ -36,9 +41,12 @@ deploy/            Dockerfile and nginx template.
 
 - **Playback:** two `<video>` elements play Immich's transcoded copy of each video
   (`/api/assets/<id>/video/playback`). It is H.264 with rotation already applied, so it plays on
-  every device. One element shows the current clip while the other loads the next video clip,
-  so cuts don't stall.
-- **Drawing:** each frame goes through `FrameRenderer` (WebGL2) with the clip's look.
+  every device. Clips alternate between the two elements (and between two `<img>` for photos):
+  while one clip shows, the next loads in the other element, so cuts don't stall, and in a
+  transition both play at once.
+- **Drawing:** each frame goes through `FrameRenderer` (WebGL2) with the clip's look. In a
+  transition it draws two layers: the incoming clip blended over the outgoing one, or faded
+  through a colour. Each layer keeps its texture slot, so a seeking clip redraws its last frame.
 - **Sound:** audio runs through WebAudio, one `GainNode` per element. It has to: iOS ignores
   `HTMLMediaElement.volume`. The gain comes from `gainAt()`, the same function the export will
   use.
@@ -55,8 +63,8 @@ blacks, the parametric curve and fade as one 256-entry tone curve texture. The s
 ## Export
 
 In `@immich-video/media/export` (its own entry, so the encoder library loads only when the
-Export sheet opens). The pure parts are tested: `plan.ts` (which source time each output frame
-shows) and `mix.ts` (resampling, the WSOLA speed change that keeps the pitch, the mix of clips
+Export sheet opens). The pure parts are tested: `plan.ts` (which clips and source times each output
+frame shows; two in a transition, each from its own decoder while it lasts) and `mix.ts` (resampling, the WSOLA speed change that keeps the pitch, the mix of clips
 and soundtrack). The editor's `lib/render.ts` saves the result to Immich: same date, place and
 albums as the anchor, stacked in front of it, `immich-video.render` on the export and
 `immich-video.last-render` on the anchor; the previous export moves to the trash.

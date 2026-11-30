@@ -14,6 +14,11 @@ export const MAX_SPEED = 4;
 /** The speeds the editor offers. */
 export const SPEEDS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 
+/** Transition lengths: what a new one gets, and the range offered. */
+export const DEFAULT_TRANSITION: Micros = SECOND;
+export const MIN_TRANSITION: Micros = 100_000;
+export const MAX_TRANSITION: Micros = 3 * SECOND;
+
 export { NEUTRAL_COLOR } from './color.ts';
 
 export const IDENTITY_TRANSFORM: Readonly<Transform> = Object.freeze({
@@ -49,6 +54,7 @@ export function newClip(id: string, asset: ClipAsset): Clip {
     transform: { ...IDENTITY_TRANSFORM, crop: { ...IDENTITY_TRANSFORM.crop } },
     color: neutralColor(),
     audio: { ...DEFAULT_AUDIO },
+    transition: null,
   };
 }
 

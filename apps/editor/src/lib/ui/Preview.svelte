@@ -12,7 +12,8 @@
   let canvas: HTMLCanvasElement;
   let v0: HTMLVideoElement;
   let v1: HTMLVideoElement;
-  let img: HTMLImageElement;
+  let img0: HTMLImageElement;
+  let img1: HTMLImageElement;
   let music: HTMLAudioElement;
   let boxW = $state(0);
   let boxH = $state(0);
@@ -29,7 +30,7 @@
       error = e instanceof Error ? e.message : String(e);
     }
     // untrack: attach() reads the player's time; this effect must run once, not on every frame.
-    const detach = untrack(() => player.attach({ videos: [v0, v1], image: img, music }));
+    const detach = untrack(() => player.attach({ videos: [v0, v1], images: [img0, img1], music }));
     return () => {
       detach();
       renderer = null;
@@ -41,21 +42,38 @@
     // Screen pixels, at most 2× (sharper is invisible on a phone and costs GPU time).
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.resize(Math.max(2, Math.round(fit.w * dpr)), Math.max(2, Math.round(fit.h * dpr)));
-    const f = player.frame();
-    if (f) {
-      renderer.draw(f.source, f.width, f.height, f.clip, aspect, player.time / 1e6);
-      shownClipId = f.clip.id;
-      return;
+    const frames = player.frames();
+    const time = player.time / 1e6;
+    let drew = false;
+    for (const f of frames) {
+      if (f.source) {
+        renderer.draw(f.source, f.width, f.height, f.clip, aspect, time, f.layer);
+        shown[f.layer.slot] = f.clip.id;
+        lastSlot = f.layer.slot;
+        drew = true;
+        continue;
+      }
+      // No frame right now: the video is seeking (scrubbing, or a clip loading). Keep the last
+      // frame of this clip, with its current look so edits still show, rather than black.
+      if (shown[f.layer.slot] === f.clip.id && renderer.redraw(f.clip, aspect, time, f.layer)) drew = true;
     }
-    // No frame right now: the video is seeking (scrubbing, or the start of a clip loading).
-    // Keep the last frame, with its clip's current look so edits still show, rather than black.
-    // Black only when that clip is gone or nothing was shown yet.
-    const shown = project.clips.find((c) => c.id === shownClipId);
-    if (!shown || !player.hasClip() || !renderer.redraw(shown, aspect, player.time / 1e6)) renderer.clear();
+    if (drew) return;
+    // Nothing of the clips now (a cut to a clip still loading): the last picture shown stays,
+    // black only when its clip is gone or nothing was shown yet.
+    if (!player.hasClip() || !redrawLast()) renderer.clear();
   }
 
-  /** The clip the frame in the renderer's texture belongs to. */
-  let shownClipId: string | null = null;
+  /** The clip whose frame is in each of the renderer's two texture slots. */
+  const shown: [string | null, string | null] = [null, null];
+  let lastSlot: 0 | 1 = 0;
+
+  function redrawLast(): boolean {
+    for (const slot of [lastSlot, (1 - lastSlot) as 0 | 1]) {
+      const clip = project.clips.find((c) => c.id === shown[slot]);
+      if (clip && renderer!.redraw(clip, aspect, player.time / 1e6, { slot })) return true;
+    }
+    return false;
+  }
 
   $effect(() => {
     // Redraw on a new frame, an edit, or a size change.
@@ -75,7 +93,8 @@
   <video bind:this={v0}></video>
   <!-- svelte-ignore a11y_media_has_caption -->
   <video bind:this={v1}></video>
-  <img bind:this={img} alt="" />
+  <img bind:this={img0} alt="" />
+  <img bind:this={img1} alt="" />
   <audio bind:this={music}></audio>
 </div>
 

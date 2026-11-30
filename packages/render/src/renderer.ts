@@ -12,6 +12,18 @@ export interface FrameLook {
   color: ColorAdjust;
 }
 
+/**
+ * How a picture goes onto the canvas, for transitions. `slot` (0 or 1) is the texture it is kept
+ * in, so the two clips of a transition can each be redrawn; `alpha` < 1 blends it over what is
+ * there; `dip` fades it towards `dipColor` (RGB 0..1).
+ */
+export interface Layer {
+  slot?: 0 | 1;
+  alpha?: number;
+  dip?: number;
+  dipColor?: readonly [number, number, number];
+}
+
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type)!;
@@ -24,14 +36,14 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
 export class FrameRenderer {
   readonly gl: WebGL2RenderingContext;
   #program: WebGLProgram;
-  #texture: WebGLTexture;
+  #textures: [WebGLTexture, WebGLTexture];
   #u = new Map<string, WebGLUniformLocation | null>();
   #toneTexture: WebGLTexture;
   /** The colour whose uniforms were computed last (the same object while nothing changes). */
   #lastColor: ColorAdjust | null = null;
   #colorU: ColorUniforms | null = null;
-  /** Size of the source in the texture, once one was drawn. */
-  #uploaded: { width: number; height: number } | null = null;
+  /** Size of the source in each texture slot, once one was drawn there. */
+  #uploaded: ({ width: number; height: number } | null)[] = [null, null];
 
   constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false }) as WebGL2RenderingContext | null;
@@ -52,12 +64,16 @@ export class FrameRenderer {
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 
-    this.#texture = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, this.#texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const texture = () => {
+      const t = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    };
+    this.#textures = [texture(), texture()];
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 
     // The tone curve: 256 × 1, half floats (filterable everywhere WebGL2 runs), on unit 1.
@@ -96,24 +112,31 @@ export class FrameRenderer {
   /**
    * Draws `source` (srcWidth × srcHeight, upright) with `look`, fitted into the canvas.
    * `canvasAspect` is the project's width/height; the drawing buffer may be smaller (preview).
-   * `time` (seconds) moves the film grain from frame to frame.
+   * `time` (seconds) moves the film grain from frame to frame. `layer`: see Layer.
    */
-  draw(source: FrameSource, srcWidth: number, srcHeight: number, look: FrameLook, canvasAspect = this.canvas.width / this.canvas.height, time = 0): void {
+  draw(source: FrameSource, srcWidth: number, srcHeight: number, look: FrameLook, canvasAspect = this.canvas.width / this.canvas.height, time = 0, layer: Layer = {}): void {
     const gl = this.gl;
+    const slot = layer.slot ?? 0;
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.#texture);
+    gl.bindTexture(gl.TEXTURE_2D, this.#textures[slot]);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    this.#uploaded = { width: srcWidth, height: srcHeight };
-    this.#render(srcWidth, srcHeight, look, canvasAspect, time);
+    this.#uploaded[slot] = { width: srcWidth, height: srcHeight };
+    this.#render(srcWidth, srcHeight, look, canvasAspect, time, layer);
   }
 
   /**
-   * Draws the last source again with a new `look`, without reading the source: for edits while
-   * the video element is seeking and has no frame to give. False when nothing was drawn yet.
+   * Draws the last source of `layer.slot` again with a new `look`, without reading the source:
+   * for edits while the video element is seeking and has no frame to give. False when nothing
+   * was drawn in that slot yet.
    */
-  redraw(look: FrameLook, canvasAspect = this.canvas.width / this.canvas.height, time = 0): boolean {
-    if (!this.#uploaded) return false;
-    this.#render(this.#uploaded.width, this.#uploaded.height, look, canvasAspect, time);
+  redraw(look: FrameLook, canvasAspect = this.canvas.width / this.canvas.height, time = 0, layer: Layer = {}): boolean {
+    const slot = layer.slot ?? 0;
+    const up = this.#uploaded[slot];
+    if (!up) return false;
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.#textures[slot]);
+    this.#render(up.width, up.height, look, canvasAspect, time, layer);
     return true;
   }
 
@@ -131,7 +154,7 @@ export class FrameRenderer {
     return this.#colorU;
   }
 
-  #render(srcWidth: number, srcHeight: number, look: FrameLook, canvasAspect: number, time: number): void {
+  #render(srcWidth: number, srcHeight: number, look: FrameLook, canvasAspect: number, time: number, layer: Layer): void {
     const gl = this.gl;
     const { transform: t } = look;
     gl.useProgram(this.#program);
@@ -140,9 +163,16 @@ export class FrameRenderer {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.#toneTexture);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.#texture);
 
     const u = (name: string) => this.#loc(name);
+    const alpha = Math.min(1, Math.max(0, layer.alpha ?? 1));
+    gl.uniform1f(u('alpha'), alpha);
+    gl.uniform1f(u('dip'), Math.min(1, Math.max(0, layer.dip ?? 0)));
+    gl.uniform3f(u('dipColor'), ...(layer.dipColor ?? ([0, 0, 0] as const)));
+    if (alpha < 1) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    } else gl.disable(gl.BLEND);
     const place = placement(srcWidth, srcHeight, t.rotate, t.crop, canvasAspect, 1);
     const r = rotatedSize(srcWidth, srcHeight, t.rotate);
     gl.uniform4f(u('place'), place.x, place.y, place.w, place.h);

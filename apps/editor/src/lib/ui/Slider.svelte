@@ -90,6 +90,7 @@
     class:custom-track={!!track}
     oninput={(e) => oninput(Number(e.currentTarget.value))}
     ondblclick={() => oninput(reset)}
+    onpointerup={onTap}
     onkeydown={onKey}
   />
   {#if editing}

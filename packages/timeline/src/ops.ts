@@ -1,8 +1,8 @@
 // Editing operations. Each returns a new project and leaves the old one untouched, so the
 // editor's undo history is just a list of projects.
-import { MAX_IMAGE_DURATION, MAX_SPEED, MIN_CLIP, MIN_SPEED } from './defaults.ts';
+import { MAX_IMAGE_DURATION, MAX_SPEED, MAX_TRANSITION, MIN_CLIP, MIN_SPEED, MIN_TRANSITION } from './defaults.ts';
 import { snapToFrame } from './frames.ts';
-import type { Clip, ColorAdjust, Micros, Project, Soundtrack, Transform } from './types.ts';
+import type { Clip, ColorAdjust, Micros, Project, Soundtrack, Transform, Transition, TransitionKind } from './types.ts';
 
 /** How long the clip plays on the timeline: its part of the source at its speed. */
 export const clipLength = (clip: Clip): Micros => Math.round((clip.out - clip.in) / clip.speed);
@@ -16,19 +16,53 @@ export const offsetOf = (clip: Clip, sourceTime: Micros): Micros => Math.round((
 /** The shortest part of the source a clip may keep: MIN_CLIP on the timeline at its speed. */
 const minSpan = (clip: Clip): Micros => Math.ceil(MIN_CLIP * clip.speed);
 
-export function projectDuration(project: Project): Micros {
-  return project.clips.reduce((sum, c) => sum + clipLength(c), 0);
+/**
+ * How long clip `i` and the next overlap: clip i's transition, at most half of either clip (so
+ * a clip's transitions in and out never meet). 0 for a cut or the last clip.
+ */
+export function overlapAfter(project: Project, i: number): Micros {
+  const a = project.clips[i];
+  const b = project.clips[i + 1];
+  if (!a?.transition || !b) return 0;
+  return Math.max(0, Math.min(a.transition.duration, Math.floor(clipLength(a) / 2), Math.floor(clipLength(b) / 2)));
 }
 
-/** Where each clip starts on the timeline. */
+/** Where each clip starts on the timeline: after the one before, less their overlap. */
 export function clipStarts(project: Project): Micros[] {
   const starts: Micros[] = [];
   let t = 0;
-  for (const c of project.clips) {
+  project.clips.forEach((c, i) => {
     starts.push(t);
-    t += clipLength(c);
-  }
+    t += clipLength(c) - overlapAfter(project, i);
+  });
   return starts;
+}
+
+export function projectDuration(project: Project): Micros {
+  const n = project.clips.length;
+  if (!n) return 0;
+  return clipStarts(project)[n - 1]! + clipLength(project.clips[n - 1]!);
+}
+
+export interface Span {
+  /** Where the clip starts and ends on the timeline (overlapping its neighbours' transitions). */
+  start: Micros;
+  end: Micros;
+  /** The part that counts as this clip's: from the cut before it to the cut after it. */
+  from: Micros;
+  to: Micros;
+}
+
+/** Each clip's place on the timeline. A cut inside a transition is in its middle. */
+export function clipSpans(project: Project): Span[] {
+  const starts = clipStarts(project);
+  const spans = project.clips.map((c, i) => ({ start: starts[i]!, end: starts[i]! + clipLength(c), from: starts[i]!, to: starts[i]! + clipLength(c) }));
+  for (let i = 0; i + 1 < spans.length; i++) {
+    const cut = spans[i + 1]!.start + Math.round(overlapAfter(project, i) / 2);
+    spans[i]!.to = cut;
+    spans[i + 1]!.from = cut;
+  }
+  return spans;
 }
 
 export interface Location {
@@ -42,26 +76,70 @@ export interface Location {
   sourceTime: Micros;
 }
 
-/** The clip playing at timeline time `t`; null before 0, at or after the end, or with no clips. */
+function at(project: Project, index: number, start: Micros, t: Micros): Location {
+  const clip = project.clips[index]!;
+  return { index, clip, start, offset: t - start, sourceTime: sourceAt(clip, t - start) };
+}
+
+/**
+ * The clip at timeline time `t` (inside a transition: the one on its side of the cut); null
+ * before 0, at or after the end, or with no clips.
+ */
 export function locate(project: Project, t: Micros): Location | null {
   if (t < 0) return null;
-  let start = 0;
-  for (let index = 0; index < project.clips.length; index++) {
-    const clip = project.clips[index]!;
-    const len = clipLength(clip);
-    if (t < start + len) {
-      const offset = t - start;
-      return { index, clip, start, offset, sourceTime: sourceAt(clip, offset) };
+  const spans = clipSpans(project);
+  const i = spans.findIndex((s) => t < s.to);
+  return i < 0 ? null : at(project, i, spans[i]!.start, t);
+}
+
+export interface TransitionAt {
+  kind: TransitionKind;
+  /** The clip going out and the one coming in, both at `t`. */
+  from: Location;
+  to: Location;
+  /** 0..1 through the transition. */
+  progress: number;
+}
+
+/** The transition playing at timeline time `t`, or null when only one clip shows. */
+export function transitionAt(project: Project, t: Micros): TransitionAt | null {
+  const starts = clipStarts(project);
+  for (let i = 0; i + 1 < project.clips.length; i++) {
+    const d = overlapAfter(project, i);
+    const s = starts[i + 1]!;
+    if (d > 0 && t >= s && t < s + d) {
+      return { kind: project.clips[i]!.transition!.kind, from: at(project, i, starts[i]!, t), to: at(project, i + 1, s, t), progress: (t - s) / d };
     }
-    start += len;
+    if (s > t) break;
   }
   return null;
 }
 
+/** One picture of a transition: drawn over what is there with `alpha`, faded `dip` of the way to the dip colour. */
+export interface TransitionLayer {
+  alpha: number;
+  dip: number;
+}
+
+/**
+ * How the two clips of a transition show at `progress`: the outgoing one first, then the
+ * incoming one over it; null: not drawn. Dissolve blends them; a dip fades the first out to the
+ * colour in the first half and the second in from it in the second.
+ */
+export function transitionLayers(kind: TransitionKind, progress: number): { from: TransitionLayer | null; to: TransitionLayer | null } {
+  const p = Math.min(1, Math.max(0, progress));
+  if (kind === 'dissolve') return { from: { alpha: 1, dip: 0 }, to: p > 0 ? { alpha: p, dip: 0 } : null };
+  if (p < 0.5) return { from: { alpha: 1, dip: 2 * p }, to: null };
+  return { from: null, to: { alpha: 1, dip: 2 - 2 * p } };
+}
+
+/** RGB 0..1 of the colour a dip passes through. */
+export const dipColor = (kind: TransitionKind): [number, number, number] => (kind === 'white' ? [1, 1, 1] : [0, 0, 0]);
+
 /** Clip boundaries on the timeline (0, each cut, the end): what trims and the playhead snap to. */
 export function cutPoints(project: Project): Micros[] {
-  const starts = clipStarts(project);
-  return [...starts, projectDuration(project)];
+  const spans = clipSpans(project);
+  return spans.length ? [...spans.map((s) => s.from), spans[spans.length - 1]!.to] : [0];
 }
 
 function indexOf(project: Project, id: string): number {
@@ -115,7 +193,7 @@ export function splitAt(project: Project, t: Micros, newId: () => string): Proje
   if (!at) return project;
   const { clip, offset, sourceTime, index } = at;
   if (offset < MIN_CLIP || clipLength(clip) - offset < MIN_CLIP) return project;
-  const first: Clip = { ...clip, out: sourceTime, audio: { ...clip.audio, fadeOut: 0 } };
+  const first: Clip = { ...clip, out: sourceTime, audio: { ...clip.audio, fadeOut: 0 }, transition: null };
   const second: Clip = { ...clip, id: newId(), in: sourceTime, audio: { ...clip.audio, fadeIn: 0 } };
   const clips = [...project.clips];
   clips.splice(index, 1, clampFades(first), clampFades(second));
@@ -282,5 +360,29 @@ export function setClipsVolume(project: Project, volume: number): Project {
   return replaceClips(
     project,
     project.clips.map((c) => (c.kind === 'video' && c.audio.volume !== v ? { ...c, audio: { ...c.audio, volume: v } } : c)),
+  );
+}
+
+const clampTransition = (t: Transition): Transition => ({
+  kind: t.kind,
+  duration: Math.round(Math.min(MAX_TRANSITION, Math.max(MIN_TRANSITION, t.duration))),
+});
+
+/** Sets the transition from clip `id` into the next one (null: a plain cut). */
+export function setTransition(project: Project, id: string, transition: Transition | null): Project {
+  const i = indexOf(project, id);
+  if (i < 0) return project;
+  const clips = [...project.clips];
+  clips[i] = { ...clips[i]!, transition: transition && clampTransition(transition) };
+  return replaceClips(project, clips);
+}
+
+/** Gives every cut the same transition (null: plain cuts everywhere). */
+export function setAllTransitions(project: Project, transition: Transition | null): Project {
+  const t = transition && clampTransition(transition);
+  const last = project.clips.length - 1;
+  return replaceClips(
+    project,
+    project.clips.map((c, i) => ({ ...c, transition: i < last && t ? { ...t } : null })),
   );
 }
