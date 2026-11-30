@@ -32,14 +32,19 @@ What to check:
 
 ## Phase 2: export
 
-- [ ] `packages/media`: demux with Mediabunny, `VideoDecoder`, a worker with `FrameRenderer` on
-      an OffscreenCanvas, `VideoEncoder`, mux
-- [ ] Audio mix (resample to 48 kHz, `gainAt`), `AudioEncoder`, AAC config fix
-- [ ] Constant frame rate output from variable frame rate phone videos
-- [ ] Photos as still frames over their length
-- [ ] Save to Immich: upload, stack with the anchor, copy date, location and albums, render link
-- [ ] Download (streamed to a file where the browser allows it)
-- [ ] Wake Lock, progress, cancel, and the "keep this tab open" note
+- [x] `packages/media`: Mediabunny demux, decode, `FrameRenderer` on an OffscreenCanvas,
+      encode, mux (on the page's thread)
+- [ ] The same in a worker
+- [x] Audio mix (resample to 48 kHz, `gainAt`, speed with the pitch kept, soundtrack)
+- [ ] AAC config fix checked on Safari
+- [x] Constant frame rate output (each output frame picks its source frame by time)
+- [ ] Check with variable frame rate phone videos
+- [x] Photos as still frames over their length
+- [x] Save to Immich: upload, stack with the anchor, copy date, location and albums, render link
+- [x] Download (whole file in memory)
+- [x] Stream long exports to the browser's file storage (OPFS) instead of memory (memory where
+      OPFS is missing)
+- [x] Wake Lock, progress, cancel, and the "keep this tab open" note
 
 ## Phase 3: nicer editing
 
@@ -52,9 +57,11 @@ What to check:
 
 ## Later
 
-- [ ] Background music track
+- [x] Background music track (a file from the device)
 - [ ] Titles
-- [ ] Speed changes
-- [ ] LUTs (immich-raw has the code)
+- [x] Speed changes
+- [x] Colour like immich-raw: Basic, Tone Curve, Color Mixer, Color Grading, Effects, movie looks
+- [ ] Import .cube LUTs (immich-raw has the code)
+- [ ] Texture / clarity / dehaze (need blurred passes)
 - [ ] Ken Burns pans on photos
 - [ ] Move `packages/kit` and the front container into **immich-plugins**

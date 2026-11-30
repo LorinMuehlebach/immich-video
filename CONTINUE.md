@@ -1,104 +1,138 @@
 # Continue here
 
-Handoff notes for picking the work up in a new session. Delete or trim this file once the
-export works.
+Handoff notes for picking the work up in a new session. Trim this file once the open points
+below are done.
 
-## Where things stand (2026-11-29)
+## Where things stand (2026-11-30)
 
-The repo was scaffolded in one session and **nothing is committed yet** (`git init` on `main`
-only).
-
-What has been checked, and what hasn't:
+**Nothing is committed yet** (`git init` on `main` and the scaffold commit only). Everything
+below is in the working tree.
 
 | | Status |
 |---|---|
-| `npm test` (66 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
-| Editor against a real Immich, in a browser | not run yet |
-| `deploy/nginx.conf.template` | `nginx -t` passes; editor routes serve `dist` (checked with a local nginx 1.28) |
-| Docker image, `deploy/local/compose.yml` (local test stack) | written, not run yet: the devcontainer has no Docker, run it on the host |
+| `npm test` (133 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
+| Editor against a real Immich | works against the local Docker stack (by hand in Chromium/Firefox, and headless Chromium on the GPU) |
+| Export (MP4 to Immich or download) | works in Chromium and Firefox (non-Snap); checked with ffprobe: frames, speeds, photos, fades, soundtrack, 2-minute 4K → 1080p |
+| Colour (immich-raw-style panels, movie looks) | renders in headless Chromium (neutral = identical pixels; looks sheet checked by eye); **not tried by hand in the editor yet** |
+| `deploy/nginx.conf.template` | `nginx -t` passes |
+| Docker image, `deploy/local/compose.yml` | runs (Docker from the devcontainer goes to the host's root daemon; every `docker` call asks for approval) |
+| Safari / iOS, Android | not tried |
 | Chaining immich-video → immich-raw → Immich | not tested |
-| Export (render an MP4 to Immich, or download) | **not implemented**: the next milestone |
+
+### What was built in the last session
+
+- **Timeline:** the strip follows the playhead while playing (a mouse click used to stop that);
+  mouse drag scrubs; ⏮/⏭ step one frame (also ← → and , .).
+- **Clip speed** 0.25×–4× (`clip.speed`, `sourceAt`/`offsetOf` in `ops.ts`); the preview keeps
+  the pitch (`preservesPitch`), the export too (WSOLA in `media/src/mix.ts`).
+- **Preview never goes black** while editing or scrubbing: the renderer redraws its last frame
+  (`FrameRenderer.redraw`), seeks are skipped when the frame stays and merged while scrubbing.
+- **Soundtrack** from a file on the device (Immich rejects audio uploads): `project.soundtrack`,
+  file kept in IndexedDB per anchor (`lib/music.svelte.ts`), Music tab with volume, original
+  sound, start in song, fades.
+- **Laptop layout:** tools in a right column at ≥ 900 px landscape.
+- **Export (Phase 2):** `packages/media` (`export.ts`, `mix.ts`, `plan.ts`, `settings.ts`),
+  `lib/render.ts` (save to Immich: same date/place/albums, stacked in front of the anchor,
+  previous export to trash), `ui/ExportSheet.svelte` (loaded on demand: Mediabunny is big).
+  - Options: H.264/HEVC/AV1/VP9 (what the browser encodes at that size), quality, resolution,
+    frame rate, AAC/Opus/none, hardware on/off; size estimate; remembered per device.
+  - The file streams to OPFS (memory where OPFS is missing).
+  - Hardware codecs are tested first (a few frames) and fall back to software with a warning
+    shown during the export; how frames leave WebGL is probed too (`FrameGrabber`).
+  - Console debug log under `[immich-video export]`; `?probe&asset=<id>` → "Test decoding".
+- **Colour like immich-raw** (`timeline/src/color.ts`, `looks.ts`, `render/src/color.ts`,
+  `render/src/shaders.ts`, `ui/ColorPanel.svelte`): Basic (temp, tint, exposure, contrast,
+  highlights, shadows, whites, blacks, vibrance, saturation), Looks (9 built-in movie looks with
+  amount, made from the same controls, no LUT files), parametric Tone Curve, Color Mixer (8 bands
+  × H/S/L in OKLab, immich-raw's maths), Color Grading (3 wheels + global, blending, balance),
+  Effects (fade, vignette, moving grain). Older projects' colour still opens (`parseColor`).
+
+## Local test setup
+
+- **Immich:** http://localhost:8089, `admin@example.com` / `video-editor-local`
+  (`docker compose -f deploy/local/compose.yml up -d --build immich-video` after changes).
+- **Dev server:** `IMMICH_URL=http://localhost:8089 npm run dev` → http://localhost:5174/immich-video/.
+  No API key needed: log in at :8089 first, the cookie works on :5174 too.
+  Restart it after changing a package's `exports` in package.json (Vite caches them).
+- **4K demo clips** (Big Buck Bunny, CC BY 3.0), in `/projects/demo-videos` and in the local
+  Immich album "immich-video samples":
+  - 4K30 H.264 `96a8be84-bc9d-484b-938f-1049c9a1bb8b`
+  - 4K60 H.264 `42b46e47-156c-4bf8-add2-d43e5ba409e0`
+  - 4K30 HEVC `80a7c82f-5cb8-4615-b178-196ed7746bb4`
+  - 4K30 portrait (90° rotation flag) `2019e6ad-15c2-4b6a-bb10-5be1c8c8ad23`
+- **Headless browser tests:** see `docs/development.md` (GPU flags, Firefox notes). The
+  session's Playwright scripts lived in the scratchpad and are gone; they mocked `/api/**` with
+  `page.route` (Range requests needed for seeking) and read results with ffprobe.
 
 ## Decisions already made (don't reopen)
 
 - **Project storage:** the project lives in Immich **asset metadata** on the anchor asset (the
-  first file opened), under the key `immich-video.project`, not in an XML sidecar.
-  A rendered video will carry `immich-video.render = { anchorAssetId, renderedAt, app }`.
+  first file opened), under the key `immich-video.project`, not in an XML sidecar. An export
+  carries `immich-video.render = { anchorAssetId, renderedAt, app }`; the anchor carries
+  `immich-video.last-render = { assetId, renderedAt }`.
 - **Devices:** every device, including **iOS Safari 26+**. Performance comes first. A separate
   iOS encode path is acceptable only as a last resort.
-- **Sound:** per-clip volume, mute and fades are in v1.
+- **Sound:** per-clip volume, mute and fades; one soundtrack from the device (not stored in
+  Immich); mixing = soundtrack volume + per-clip volume ("Original sound" sets all clips).
+- **Colour:** follow immich-raw (Lightroom's controls and ranges, OKLab bands and wheels).
+  Movie looks are built from those controls, not from third-party LUTs.
 - **Repo and install:** a separate repo that installs easily next to immich-raw.
-  - `packages/kit` (`@immich-plugins/kit`) will later move to a new **immich-plugins** project:
-    a plugin host for easy installation of Immich frontend plugins.
-  - Keep video-specific code out of it. The contract is in `docs/plugin-contract.md`.
-- **Install today:** the immich-video container sits in front (on port 2283) and passes
-  requests on to Immich, or to immich-raw's container (`IMMICH_URL=http://immich-raw:80`).
-  immich-raw itself was not changed.
-- **Same stack as immich-raw:** Svelte 5, Vite 8, Vitest, `@immich/sdk` 3.4.0, `@mdi/js` icons,
-  AGPL-3.0.
+  `packages/kit` (`@immich-plugins/kit`) will move to **immich-plugins**; keep video code out.
+- **Install today:** the immich-video container sits in front (port 2283) and passes requests
+  on to Immich, or to immich-raw's container (`IMMICH_URL=http://immich-raw:80`).
+- **Same stack as immich-raw:** Svelte 5, Vite 8, Vitest, `@immich/sdk` 3.4.0, `@mdi/js`,
+  Mediabunny 1.66.0 (pinned exact), AGPL-3.0.
 
 ## Next steps, in order
 
-1. **Make a first commit.** Then add a GitHub remote (planned name:
-   `LorinMuehlebach/immich-video`).
-2. **Try the editor against the real Immich.** Either the local Docker stack (on the host):
-   ```sh
-   docker compose -f deploy/local/compose.yml up -d --build
-   # http://localhost:8089  admin@example.com / video-editor-local; logs seed has editor links
-   ```
-   or the dev server against an existing Immich:
-   ```sh
-   IMMICH_URL=http://<immich>:2283 IMMICH_API_KEY=<key> npm run dev
-   # http://localhost:5174/immich-video/?asset=<video id>   and   ?probe
-   ```
-   Fix whatever breaks. Likely places:
-   - `Timeline.svelte`: how scrolling and seeking interact;
-   - `player.svelte.ts`: cutting between clips, the moment the next clip should start;
-   - `/video/playback` for assets Immich hasn't transcoded.
-3. **Phase 1 device tests** (`docs/roadmap.md`):
-   - `?probe` on an iPhone over HTTPS (WebCodecs only exists on HTTPS pages);
-   - is the WebKit AAC description bug still there?
-   - does iOS stall at a cut between two clips?
-4. **Phase 2: export**, in `packages/media`:
-   1. Mediabunny for reading and writing MP4 (`mediabunny`, at the version that's current
-      then).
-   2. A worker: `VideoDecoder` → `FrameRenderer` on an `OffscreenCanvas` →
-      `new VideoFrame(canvas)` → `VideoEncoder`.
-   3. Audio: mix with `gainAt()` at 48 kHz, then `AudioEncoder`. Write the AAC config with
-      `aacLcAudioSpecificConfig` instead of trusting Safari's.
-   4. Output: upload to Immich, stack it with the anchor, copy date, location and albums, and
-      set the render link. Or download.
-   5. Hold a Wake Lock while exporting; show progress and a cancel button.
-5. **Phase 3:** the UX gaps listed in the roadmap:
-   - drag-to-reorder on the timeline;
-   - crop handles on the preview;
-   - snapping trims to cuts;
-   - filmstrip thumbnails along each clip.
+1. **Commit** (ask first), then add the GitHub remote (planned: `LorinMuehlebach/immich-video`).
+2. **Colour, by hand:** try the Colour tab on the demo clips (preview and an export).
+   Open points:
+   - import `.cube` LUTs like immich-raw (`apps/editor/src/lib/luts.svelte.ts` there) as a
+     "Custom look";
+   - texture / clarity / dehaze need blurred passes (immich-raw's band split) — left out;
+   - look thumbnails (render the current frame per look);
+   - straighten doesn't zoom in, so black corners show (also in exports).
+3. **Export, still open:**
+   - run it in a worker; the sound mix is held in memory (~23 MB per minute);
+   - Safari/iOS: AAC config (`aacLcAudioSpecificConfig`, WebKit 302253), OPFS `createWritable`;
+   - variable-frame-rate phone videos;
+   - option to decode Immich's playback copy instead of the original (much faster when
+     exporting ≤ 1080p, esp. with software decoding);
+   - remember a failed hardware decoder per browser; encode speed test in `?probe`.
+4. **Phase 1 device tests** (`docs/roadmap.md`): `?probe` on an iPhone over HTTPS, cuts on iOS.
+5. **Phase 3 UX:** drag-to-reorder, crop handles, snapping, filmstrip thumbnails, a music strip
+   on the timeline; changing a clip's speed keeps the timeline time, not the source frame.
 
 ## Pitfalls already found
 
-- **Svelte effects that call into `Player` must wrap the call in `untrack()`.** The player reads
-  `time`, which changes every frame. Without `untrack` the effect re-runs on every frame: the
-  preview would re-attach its videos and playback would seek constantly. See
-  `Preview.svelte` and `App.svelte`.
-- **Don't call `init()` from `@immich/sdk`.** It sends an empty `x-api-key` header. Set
-  `defaults.baseUrl` instead (`lib/api.ts`).
-- **`crypto.randomUUID` only exists on HTTPS.** Use `lib/id.ts`, because the editor also runs on
-  plain-HTTP LAN addresses.
-- **Use WebAudio for volume:** iOS ignores `HTMLMediaElement.volume`, so `GainNode` is the only
-  way. The `AudioContext` has to be created on the first Play tap.
-- **The preview plays Immich's transcoded copy** (upright H.264). The export will decode the
-  originals, and those can carry a rotation flag that has to be applied, plus variable frame
-  rates and HEVC.
-- **Times are integer microseconds everywhere.** Convert only at the edges: `<video>` uses
-  seconds and Immich uses milliseconds.
+- **Firefox Snap on Ubuntu:** its WebCodecs hardware decoder fails on every video
+  ("EncodingError: The given encoding is not supported."); the non-Snap Firefox on the same
+  machine works. The export falls back to software and says so.
+- **Chromium on some desktop GPUs refuses `new VideoFrame(imageBitmap)`** from a WebGL canvas
+  ("Failed to construct 'VideoFrame'"); headless Chromium doesn't. `FrameGrabber` (export.ts)
+  probes four ways with a magenta test frame and keeps the first that works.
+- **`isConfigSupported` can say yes and the codec still fail on the first frame:** test with
+  real frames before trusting it (`workingEncoder`, `workingDecoder`).
+- **Svelte effects that call into `Player` must wrap the call in `untrack()`** (it reads `time`
+  every frame). An effect that writes state its own `$derived` inputs depend on loops — key it
+  on a primitive (see the codec probe in `ExportSheet.svelte`).
+- **Don't call `init()` from `@immich/sdk`.** It sends an empty `x-api-key` header.
+- **`crypto.randomUUID` only exists on HTTPS.** Use `lib/id.ts`.
+- **Use WebAudio for volume:** iOS ignores `HTMLMediaElement.volume`. The `AudioContext` is
+  created on the first Play tap.
+- **The preview plays Immich's transcoded copy** (upright H.264); the export decodes the
+  originals (rotation flag handled by Mediabunny's `CanvasSink`).
+- **Times are integer microseconds everywhere.** Convert only at the edges.
+- **Shell:** `pkill -f <pattern>` / `pgrep -f … | xargs kill` can match and kill its own shell
+  (exit 144); match with a bracket trick (`pgrep -f "vit[e]"`).
 
 ## Map
 
 - `README.md`: what it is, and how to install it.
-- `docs/architecture.md`: the packages, the project model, the preview, and the export design.
+- `docs/architecture.md`: packages, project model, preview, export.
 - `docs/roadmap.md`: the checklist.
+- `docs/development.md`: dev server, local stack, headless GPU, debugging exports.
 - `docs/plugin-contract.md`: what immich-plugins will rely on.
-- `docs/development.md`: the dev server and conventions.
 - The sibling repo `/projects/immich-raw`: the reference for the Immich API, saving, stacking,
-  the touch helpers and the HTTPS setup (`deploy/https`).
+  colour maths (`packages/pipeline/src/color/look.ts`, `shaders.ts`) and LUTs.

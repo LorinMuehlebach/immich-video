@@ -3,8 +3,6 @@
 # clips made with ffmpeg, and an album holding them. Prints an editor link per clip.
 set -eu
 
-apk add --no-cache ffmpeg font-dejavu curl jq >/dev/null
-
 API="$IMMICH_URL/api"
 EMAIL=admin@example.com
 PASSWORD=video-editor-local

@@ -43,7 +43,25 @@ deploy/            Dockerfile and nginx template.
   `HTMLMediaElement.volume`. The gain comes from `gainAt()`, the same function the export will
   use.
 
-## Export (next)
+## Colour
+
+After immich-raw: `timeline/src/color.ts` holds the settings (Lightroom's controls and ranges)
+and `looks.ts` the movie looks, which are made from the same controls and add under the clip's
+own settings (`effectiveColor`). `render/src/color.ts` turns them into shader uniforms: OKLab
+bands and wheels as in immich-raw's `look.ts`, white balance as a matrix, and contrast …
+blacks, the parametric curve and fade as one 256-entry tone curve texture. The shader
+(`render/src/shaders.ts`) applies them in one pass, the same for preview and export.
+
+## Export
+
+In `@immich-video/media/export` (its own entry, so the encoder library loads only when the
+Export sheet opens). The pure parts are tested: `plan.ts` (which source time each output frame
+shows) and `mix.ts` (resampling, the WSOLA speed change that keeps the pitch, the mix of clips
+and soundtrack). The editor's `lib/render.ts` saves the result to Immich: same date, place and
+albums as the anchor, stacked in front of it, `immich-video.render` on the export and
+`immich-video.last-render` on the anchor; the previous export moves to the trash.
+
+The design:
 
 1. **Decode:** `VideoDecoder` reads the original from Immich, with the transcoded copy as the
    fallback where the device can't decode the original (for example HEVC on some Android

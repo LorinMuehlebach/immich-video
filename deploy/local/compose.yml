@@ -66,14 +66,20 @@ services:
 
   # Runs once per start: the admin account and three generated test clips (album
   # "immich-video samples"). Uploading the same clips again is a no-op (Immich deduplicates).
+  # The script is built into an image rather than bind-mounted, so this also works when the
+  # Docker daemon is the host's and this checkout isn't at the same path there (devcontainers).
   seed:
-    image: alpine:3.22
-    entrypoint: ['sh', '/seed.sh']
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM alpine:3.22
+        RUN apk add --no-cache ffmpeg font-dejavu curl jq
+        COPY seed.sh /seed.sh
+        ENTRYPOINT ["sh", "/seed.sh"]
+    image: immich-video-local-seed:local
     environment:
       IMMICH_URL: http://immich-server:2283
       LOCAL_PORT: ${LOCAL_PORT:-8089}
-    volumes:
-      - ./seed.sh:/seed.sh:ro
     depends_on:
       immich-server:
         condition: service_healthy
