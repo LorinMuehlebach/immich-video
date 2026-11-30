@@ -30,7 +30,7 @@ import {
   type InputVideoTrack,
 } from 'mediabunny';
 import { FrameRenderer } from '@immich-video/render';
-import { SECOND, soundtrackFileKey, type Clip, type Project } from '@immich-video/timeline';
+import { SECOND, soundtrackFileKey, type Clip, type CubeLut, type Project } from '@immich-video/timeline';
 import { audioBitrate, outputCanvas, videoBitrate, type AudioCodecId, type ExportSettings, type VideoCodecId } from './settings.ts';
 import { MIX_RATE, mixProject, type Pcm } from './mix.ts';
 import { framePlan, frameTime, type ClipFrames } from './plan.ts';
@@ -56,6 +56,8 @@ export interface ExportOptions {
   /** A hardware codec failed and software is used instead (slower), told as soon as it's known. */
   onFallback?: (codec: 'decoder' | 'encoder', reason: string) => void;
   signal?: AbortSignal;
+  /** The custom looks (.cube tables) by id, for clips that use one. */
+  luts?: ReadonlyMap<string, CubeLut>;
 }
 
 export interface ExportResult {
@@ -475,7 +477,7 @@ function sinkSize(track: InputVideoTrack, maxEdge: number): { width: number; hei
   return { width: Math.max(2, Math.round(w * scale)), height: Math.max(2, Math.round(h * scale)) };
 }
 
-export async function exportProject(edited: Project, { settings, sources, onProgress, onFallback, signal }: ExportOptions): Promise<ExportResult> {
+export async function exportProject(edited: Project, { settings, sources, onProgress, onFallback, signal, luts }: ExportOptions): Promise<ExportResult> {
   // The project as exported: its canvas at the chosen size and frame rate.
   const project: Project = { ...edited, canvas: outputCanvas(edited.canvas, settings) };
   const { width, height } = project.canvas;
@@ -549,6 +551,7 @@ export async function exportProject(edited: Project, { settings, sources, onProg
     const codec = settings.video;
     const bitrate = videoBitrate(codec, width, height, fps, settings.quality);
     const renderer = new FrameRenderer(new OffscreenCanvas(width, height));
+    if (luts) renderer.luts = luts;
     const grabber = new FrameGrabber(renderer);
     log(`frames by "${grabber.method}"`, grabber.failures.length ? grabber.failures : '');
     const encoder = await workingEncoder(codec, bitrate, tries, renderer, grabber, fps);

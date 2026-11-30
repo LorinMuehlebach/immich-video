@@ -69,6 +69,14 @@ bands and wheels as in immich-raw's `look.ts`, white balance as a matrix, and co
 blacks, the parametric curve and fade as one 256-entry tone curve texture. The shader
 (`render/src/shaders.ts`) applies them in one pass, the same for preview and export.
 
+Custom looks are `.cube` LUTs the user imports (`timeline/src/lut.ts` parses them). The table
+stays in the browser (IndexedDB, `apps/editor/src/lib/luts.svelte.ts`); the clip's colour
+stores only `lut: { id, name }`, where `id` is the SHA-256 of the table, as in immich-raw. A clip uses
+either a movie look or a custom look, at the same Amount. The renderer gets the tables through
+`FrameRenderer.luts` (the export through `ExportOptions.luts`) and applies the LUT as a 3D
+texture in display sRGB, before the tone curve. A clip whose table isn't in this browser
+renders without it; the Looks tab and the export say so.
+
 ## Export
 
 In `@immich-video/media/export` (its own entry, so the encoder library loads only when the

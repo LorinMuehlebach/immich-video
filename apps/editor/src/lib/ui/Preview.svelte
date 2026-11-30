@@ -6,6 +6,7 @@
   import { untrack } from 'svelte';
   import type { Project } from '@immich-video/timeline';
   import type { Player } from '../player.svelte.ts';
+  import { lutLibrary } from '../luts.svelte.ts';
 
   let { player, project }: { player: Player; project: Project } = $props();
 
@@ -23,6 +24,7 @@
   const fit = $derived(boxW / Math.max(1, boxH) > aspect ? { w: boxH * aspect, h: boxH } : { w: boxW, h: boxW / aspect });
 
   $effect(() => {
+    void lutLibrary.load();
     try {
       renderer = new FrameRenderer(canvas);
     } catch (e) {
@@ -75,7 +77,9 @@
   }
 
   $effect(() => {
-    // Redraw on a new frame, an edit, or a size change.
+    // Redraw on a new frame, an edit, a size change, or a change of the custom looks.
+    void lutLibrary.list;
+    if (renderer) renderer.luts = lutLibrary.map;
     void player.tick;
     void project;
     void fit;

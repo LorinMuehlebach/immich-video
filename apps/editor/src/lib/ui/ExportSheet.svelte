@@ -26,6 +26,7 @@
   import { originalUrl, playbackUrl, thumbnailUrl } from '../api.ts';
   import { download, renderFilename, saveRender, type SaveStep } from '../render.ts';
   import Icon from './Icon.svelte';
+  import { lutLibrary } from '../luts.svelte.ts';
 
   let {
     project,
@@ -193,9 +194,13 @@
     encoderFallback = null;
     try {
       const musicFiles = music();
+      await lutLibrary.load();
+      const missing = [...new Set(project.clips.filter((c) => c.color.lut && !lutLibrary.map.has(c.color.lut.id)).map((c) => c.color.lut!.name))];
+      if (missing.length) warnings = [...warnings, `Not in this browser, so left out: the custom look${missing.length > 1 ? 's' : ''} ${missing.join(', ')}.`];
       const { file, silent, release } = await exportProject(project, {
         settings: chosen,
         signal,
+        luts: lutLibrary.map,
         sources: {
           videoUrls: (id) => [originalUrl(id), playbackUrl(id)],
           image: loadImage,

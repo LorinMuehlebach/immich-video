@@ -5,14 +5,17 @@ below are done.
 
 ## Where things stand (2026-11-30)
 
-Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video`, not pushed yet).
+Committed on `main` and pushed to the private GitHub repo `LorinMuehlebach/immich-video` (`origin`, over HTTPS:
+push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh auth setup-git` once).
 
 | | Status |
 |---|---|
-| `npm test` (166 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
+| `npm test` (174 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
 | Editor against a real Immich | works against the local Docker stack (by hand in Chromium/Firefox, and headless Chromium on the GPU) |
 | Export (MP4 to Immich or download) | works in Chromium and Firefox (non-Snap); checked with ffprobe: frames, speeds, photos, fades, soundtrack, 2-minute 4K → 1080p |
-| Colour (immich-raw-style panels, movie looks) | renders in headless Chromium (neutral = identical pixels; looks sheet checked by eye); **not tried by hand in the editor yet** |
+| Colour (immich-raw-style panels, movie looks) | works, tried by hand in the editor |
+| Transitions, export in a background desktop tab, variable-frame-rate phone videos | work, tried by hand |
+| Custom looks (`.cube` LUTs) | shader checked headless (inverting LUT, amount, missing table); **the Looks tab not tried by hand yet** |
 | `deploy/nginx.conf.template` | `nginx -t` passes |
 | Docker image, `deploy/local/compose.yml` | runs (Docker from the devcontainer goes to the host's root daemon; every `docker` call asks for approval) |
 | Safari / iOS, Android | not tried |
@@ -31,6 +34,14 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
   in every project in this browser. Checked headless (add, move, trim, fades, play: no errors);
   **not tried by hand or on touch yet**, nor iOS (songs that start later rely on each audio
   element being "unlocked" by the Play tap).
+
+- **Custom looks (`.cube` LUTs)** in the Looks tab: "Import .cube" (several files at once),
+  pick one like a movie look (one Amount for both), × removes it from this browser.
+  `timeline/src/lut.ts` (parser, SHA-256 id as in immich-raw, `parseLutRef`), `ColorAdjust.lut`,
+  `apps/editor/src/lib/luts.svelte.ts` (IndexedDB `immich-video-luts`, memory fallback),
+  `FrameRenderer.luts` (3D RGBA16F texture, before the tone curve), `ExportOptions.luts`. A
+  clip whose LUT isn't in this browser renders without it: the Looks tab shows it as "not in this
+  browser", the export warns.
 
 - **Export in the background:** progress shows in the tab title ("42 % · Exporting"); on phones
   and tablets a warning to keep the page in front (they pause background pages), and a note
@@ -117,22 +128,19 @@ Committed on `main` (local only; remote `origin` = `LorinMuehlebach/immich-video
 
 ## Next steps, in order
 
-1. **Push** to GitHub once the repo exists (ask first).
-2. **Colour, by hand:** try the Colour tab on the demo clips (preview and an export).
+1. **Colour:** try the custom looks by hand (import, preview, export, another browser).
    Open points:
-   - import `.cube` LUTs like immich-raw (`apps/editor/src/lib/luts.svelte.ts` there) as a
-     "Custom look";
    - texture / clarity / dehaze need blurred passes (immich-raw's band split) — left out;
    - look thumbnails (render the current frame per look).
-3. **Export, still open:**
+2. **Export, still open:**
    - run it in a worker; the sound mix is held in memory (~23 MB per minute);
    - Safari/iOS: AAC config (`aacLcAudioSpecificConfig`, WebKit 302253), OPFS `createWritable`;
    - variable-frame-rate phone videos;
    - option to decode Immich's playback copy instead of the original (much faster when
      exporting ≤ 1080p, esp. with software decoding);
    - remember a failed hardware decoder per browser; encode speed test in `?probe`.
-4. **Phase 1 device tests** (`docs/roadmap.md`): `?probe` on an iPhone over HTTPS, cuts on iOS.
-5. **Phase 3 UX:** drag-to-reorder, crop handles, snapping, filmstrip thumbnails, a music strip
+3. **Phase 1 device tests** (`docs/roadmap.md`): `?probe` on an iPhone over HTTPS, cuts on iOS.
+4. **Phase 3 UX:** drag-to-reorder, crop handles, snapping, filmstrip thumbnails, a music strip
    on the timeline; changing a clip's speed keeps the timeline time, not the source frame.
 
 ## Pitfalls already found
