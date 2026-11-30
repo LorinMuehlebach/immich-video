@@ -1,8 +1,10 @@
 // The project as stored in Immich: a JSON object in the anchor asset's metadata. Whatever comes
 // back is checked and clamped here, so a hand-edited or older value can't break the editor.
-import { DEFAULT_AUDIO, IDENTITY_TRANSFORM, MAX_IMAGE_DURATION, MIN_CLIP, NEUTRAL_COLOR, canvasSize } from './defaults.ts';
+import { DEFAULT_AUDIO, IDENTITY_TRANSFORM, MAX_IMAGE_DURATION, MAX_SPEED, MIN_CLIP, MIN_SPEED, canvasSize } from './defaults.ts';
+import { clipLength } from './ops.ts';
+import { parseColor } from './color.ts';
 import { DEFAULT_FPS } from './frames.ts';
-import { PROJECT_VERSION, type AudioAdjust, type Canvas, type Clip, type ColorAdjust, type Crop, type Project, type Rotation, type Transform } from './types.ts';
+import { PROJECT_VERSION, type AudioAdjust, type Canvas, type Clip, type Crop, type Project, type Rotation, type Soundtrack, type Transform } from './types.ts';
 
 /** Metadata key on the anchor asset holding the project. */
 export const PROJECT_KEY = 'immich-video.project';
@@ -41,14 +43,6 @@ function parseTransform(v: unknown): Transform {
   return { crop: parseCrop(v.crop), rotate, straighten: num(v.straighten, 0, -45, 45), flipH: v.flipH === true };
 }
 
-function parseColor(v: unknown): ColorAdjust {
-  const o = isObj(v) ? v : {};
-  const out = { ...NEUTRAL_COLOR };
-  for (const key of Object.keys(out) as (keyof ColorAdjust)[]) {
-    out[key] = key === 'exposure' ? num(o[key], 0, -5, 5) : num(o[key], 0, -100, 100);
-  }
-  return out;
-}
 
 function parseAudio(v: unknown): AudioAdjust {
   if (!isObj(v)) return { ...DEFAULT_AUDIO };
@@ -68,30 +62,36 @@ function parseClip(v: unknown): Clip | null {
   const duration = kind === 'video' ? int(src.duration, 0, 0, Number.MAX_SAFE_INTEGER) : null;
   if (duration !== null && duration < MIN_CLIP) return null;
   const source = { duration, width: int(src.width, 1920, 1, 16384), height: int(src.height, 1080, 1, 16384) };
+  // Projects from before speeds existed have none: normal speed.
+  const speed = kind === 'video' ? num(v.speed, 1, MIN_SPEED, MAX_SPEED) : 1;
   let start: number;
   let end: number;
   if (kind === 'image') {
     start = 0;
     end = int(v.out, MIN_CLIP, MIN_CLIP, MAX_IMAGE_DURATION);
   } else {
-    start = int(v.in, 0, 0, duration! - MIN_CLIP);
-    end = int(v.out, duration!, start + MIN_CLIP, duration!);
+    // At least MIN_CLIP on the timeline, or the whole source when that is shorter.
+    const span = Math.min(duration!, Math.ceil(MIN_CLIP * speed));
+    start = int(v.in, 0, 0, duration! - span);
+    end = int(v.out, duration!, start + span, duration!);
   }
   const audio = parseAudio(v.audio);
-  const len = end - start;
-  audio.fadeIn = Math.min(audio.fadeIn, len);
-  audio.fadeOut = Math.min(audio.fadeOut, len - audio.fadeIn);
-  return {
+  const clip: Clip = {
     id: v.id,
     assetId: v.assetId.toLowerCase(),
     kind,
     source,
     in: start,
     out: end,
+    speed,
     transform: parseTransform(v.transform),
     color: parseColor(v.color),
     audio,
   };
+  const len = clipLength(clip);
+  audio.fadeIn = Math.min(audio.fadeIn, len);
+  audio.fadeOut = Math.min(audio.fadeOut, len - audio.fadeIn);
+  return clip;
 }
 
 function parseCanvas(v: unknown): Canvas {
@@ -103,6 +103,21 @@ function parseCanvas(v: unknown): Canvas {
     Number.isInteger(fps.num) && Number.isInteger(fps.den) && (fps.num as number) > 0 && (fps.den as number) > 0 &&
     (fps.num as number) / (fps.den as number) >= 1 && (fps.num as number) / (fps.den as number) <= 240;
   return { ...size, fps: valid ? { num: fps.num as number, den: fps.den as number } : { ...DEFAULT_FPS } };
+}
+
+function parseSoundtrack(v: unknown): Soundtrack | null {
+  if (!isObj(v) || typeof v.name !== 'string' || !v.name) return null;
+  const duration = int(v.duration, 0, 0, Number.MAX_SAFE_INTEGER);
+  if (duration < MIN_CLIP) return null;
+  return {
+    name: v.name.slice(0, 255),
+    size: int(v.size, 0, 0, Number.MAX_SAFE_INTEGER),
+    duration,
+    in: int(v.in, 0, 0, duration - MIN_CLIP),
+    volume: num(v.volume, 1, 0, 2),
+    fadeIn: int(v.fadeIn, 0, 0, Number.MAX_SAFE_INTEGER),
+    fadeOut: int(v.fadeOut, 0, 0, Number.MAX_SAFE_INTEGER),
+  };
 }
 
 /** The stored project, checked; null when it isn't one this version can read. */
@@ -117,7 +132,14 @@ export function parseProject(value: unknown): Project | null {
     seen.add(clip.id);
     clips.push(clip);
   }
-  return { version: PROJECT_VERSION, anchorAssetId: value.anchorAssetId.toLowerCase(), canvas: parseCanvas(value.canvas), clips };
+  return {
+    version: PROJECT_VERSION,
+    anchorAssetId: value.anchorAssetId.toLowerCase(),
+    canvas: parseCanvas(value.canvas),
+    clips,
+    // Projects from before soundtracks have none.
+    soundtrack: parseSoundtrack(value.soundtrack),
+  };
 }
 
 /** The value to store (a plain JSON object; Immich's metadata values must be objects). */

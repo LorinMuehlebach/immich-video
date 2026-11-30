@@ -1,5 +1,6 @@
+import { neutralColor } from './color.ts';
 import { DEFAULT_FPS } from './frames.ts';
-import { SECOND, type AudioAdjust, type Canvas, type Clip, type ClipKind, type ColorAdjust, type Micros, type Project, type Transform, PROJECT_VERSION } from './types.ts';
+import { SECOND, type AudioAdjust, type Canvas, type Clip, type ClipKind, type Micros, type Project, type Transform, PROJECT_VERSION } from './types.ts';
 
 /** How long a photo shows when added. */
 export const DEFAULT_IMAGE_DURATION: Micros = 3 * SECOND;
@@ -7,16 +8,13 @@ export const DEFAULT_IMAGE_DURATION: Micros = 3 * SECOND;
 export const MIN_CLIP: Micros = 100_000;
 /** Longest a photo may show. */
 export const MAX_IMAGE_DURATION: Micros = 60 * SECOND;
+/** Slowest and fastest clip speed (browsers play 0.25×..4× with sound). */
+export const MIN_SPEED = 0.25;
+export const MAX_SPEED = 4;
+/** The speeds the editor offers. */
+export const SPEEDS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 
-export const NEUTRAL_COLOR: Readonly<ColorAdjust> = Object.freeze({
-  exposure: 0,
-  contrast: 0,
-  highlights: 0,
-  shadows: 0,
-  saturation: 0,
-  temperature: 0,
-  tint: 0,
-});
+export { NEUTRAL_COLOR } from './color.ts';
 
 export const IDENTITY_TRANSFORM: Readonly<Transform> = Object.freeze({
   crop: Object.freeze({ x: 0, y: 0, w: 1, h: 1 }),
@@ -47,8 +45,9 @@ export function newClip(id: string, asset: ClipAsset): Clip {
     source: { duration, width: asset.width || 1920, height: asset.height || 1080 },
     in: 0,
     out: duration ?? DEFAULT_IMAGE_DURATION,
+    speed: 1,
     transform: { ...IDENTITY_TRANSFORM, crop: { ...IDENTITY_TRANSFORM.crop } },
-    color: { ...NEUTRAL_COLOR },
+    color: neutralColor(),
     audio: { ...DEFAULT_AUDIO },
   };
 }
@@ -67,5 +66,5 @@ export function canvasSize(width: number, height: number, maxEdge = 3840): { wid
 export function createProject(anchor: ClipAsset, newId: () => string): Project {
   const clip = newClip(newId(), anchor);
   const canvas: Canvas = { ...canvasSize(clip.source.width, clip.source.height), fps: { ...DEFAULT_FPS } };
-  return { version: PROJECT_VERSION, anchorAssetId: anchor.assetId, canvas, clips: [clip] };
+  return { version: PROJECT_VERSION, anchorAssetId: anchor.assetId, canvas, clips: [clip], soundtrack: null };
 }

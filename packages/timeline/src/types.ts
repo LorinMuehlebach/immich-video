@@ -33,16 +33,8 @@ export interface Transform {
   flipH: boolean;
 }
 
-/** Colour and tone. Exposure is in EV (-5..5); the others are -100..100 with 0 for no change. */
-export interface ColorAdjust {
-  exposure: number;
-  contrast: number;
-  highlights: number;
-  shadows: number;
-  saturation: number;
-  temperature: number;
-  tint: number;
-}
+import type { ColorAdjust } from './color.ts';
+export type { ColorAdjust } from './color.ts';
 
 export interface AudioAdjust {
   /** Gain, 0..2 (0 % .. 200 %). */
@@ -70,6 +62,11 @@ export interface Clip {
   /** The part of the source that plays: [in, out). For a photo, 0 and its display length. */
   in: Micros;
   out: Micros;
+  /**
+   * Playback speed, MIN_SPEED..MAX_SPEED (1: normal, 2: twice as fast, 0.5: slow motion). The
+   * clip takes (out - in) / speed on the timeline. Always 1 for a photo.
+   */
+  speed: number;
   transform: Transform;
   color: ColorAdjust;
   audio: AudioAdjust;
@@ -84,10 +81,32 @@ export interface Canvas {
 
 export const PROJECT_VERSION = 1;
 
+/**
+ * Music under the whole project, from an audio file on the user's device (Immich doesn't store
+ * audio files). The project keeps only what identifies the file; the file itself stays on the
+ * device and is asked for again elsewhere. It starts with the project and stops at its end or the
+ * song's, whichever comes first.
+ */
+export interface Soundtrack {
+  /** The file's name and size in bytes: to recognise it when it is picked again. */
+  name: string;
+  size: number;
+  /** Length of the song. */
+  duration: Micros;
+  /** Where in the song the project starts. */
+  in: Micros;
+  /** Gain, 0..2 (0 % .. 200 %). */
+  volume: number;
+  fadeIn: Micros;
+  fadeOut: Micros;
+}
+
 export interface Project {
   version: typeof PROJECT_VERSION;
   /** The asset the project was started from and is stored on. */
   anchorAssetId: string;
   canvas: Canvas;
   clips: Clip[];
+  /** Null: no music, only the clips' own sound. */
+  soundtrack: Soundtrack | null;
 }

@@ -18,6 +18,11 @@ export function frameIndex(t: Micros, fps: Fps): number {
   return Math.floor((t + 0.5) / frameDuration(fps));
 }
 
+/** The start of the frame `n` frames after (or, negative, before) the one `t` falls in. */
+export function stepFrames(t: Micros, n: number, fps: Fps): Micros {
+  return Math.round((frameIndex(t, fps) + n) * frameDuration(fps));
+}
+
 /** "1:02.5" style label for the timeline ruler and the playhead. */
 export function formatTime(t: Micros, decimals = 1): string {
   const total = Math.max(0, t) / SECOND;

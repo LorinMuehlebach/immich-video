@@ -1,10 +1,20 @@
 // Editing operations. Each returns a new project and leaves the old one untouched, so the
 // editor's undo history is just a list of projects.
-import { MAX_IMAGE_DURATION, MIN_CLIP } from './defaults.ts';
+import { MAX_IMAGE_DURATION, MAX_SPEED, MIN_CLIP, MIN_SPEED } from './defaults.ts';
 import { snapToFrame } from './frames.ts';
-import type { Clip, ColorAdjust, Micros, Project, Transform } from './types.ts';
+import type { Clip, ColorAdjust, Micros, Project, Soundtrack, Transform } from './types.ts';
 
-export const clipLength = (clip: Clip): Micros => clip.out - clip.in;
+/** How long the clip plays on the timeline: its part of the source at its speed. */
+export const clipLength = (clip: Clip): Micros => Math.round((clip.out - clip.in) / clip.speed);
+
+/** The source time that shows `offset` microseconds into the clip. */
+export const sourceAt = (clip: Clip, offset: Micros): Micros => clip.in + Math.round(offset * clip.speed);
+
+/** How far into the clip source time `sourceTime` plays (the inverse of sourceAt). */
+export const offsetOf = (clip: Clip, sourceTime: Micros): Micros => Math.round((sourceTime - clip.in) / clip.speed);
+
+/** The shortest part of the source a clip may keep: MIN_CLIP on the timeline at its speed. */
+const minSpan = (clip: Clip): Micros => Math.ceil(MIN_CLIP * clip.speed);
 
 export function projectDuration(project: Project): Micros {
   return project.clips.reduce((sum, c) => sum + clipLength(c), 0);
@@ -41,7 +51,7 @@ export function locate(project: Project, t: Micros): Location | null {
     const len = clipLength(clip);
     if (t < start + len) {
       const offset = t - start;
-      return { index, clip, start, offset, sourceTime: clip.in + offset };
+      return { index, clip, start, offset, sourceTime: sourceAt(clip, offset) };
     }
     start += len;
   }
@@ -130,10 +140,10 @@ export function trimClip(project: Project, id: string, edge: Edge, sourceTime: M
     const len = edge === 'end' ? t - clip.in : clip.out - t;
     next = { ...clip, in: 0, out: Math.max(MIN_CLIP, Math.min(MAX_IMAGE_DURATION, len)) };
   } else if (edge === 'start') {
-    next = { ...clip, in: Math.max(0, Math.min(t, clip.out - MIN_CLIP)) };
+    next = { ...clip, in: Math.max(0, Math.min(t, clip.out - minSpan(clip))) };
   } else {
     const max = clip.source.duration ?? Number.POSITIVE_INFINITY;
-    next = { ...clip, out: Math.min(max, Math.max(t, clip.in + MIN_CLIP)) };
+    next = { ...clip, out: Math.min(max, Math.max(t, clip.in + minSpan(clip))) };
   }
   if (next.in === clip.in && next.out === clip.out) return project;
   const clips = [...project.clips];
@@ -148,6 +158,24 @@ export function updateClip(project: Project, id: string, change: (clip: Clip) =>
   const clips = [...project.clips];
   clips[i] = clampFades(change(project.clips[i]!));
   return replaceClips(project, clips);
+}
+
+/**
+ * Speeds a video clip up (speed > 1) or slows it down (< 1), within MIN_SPEED..MAX_SPEED. Its
+ * part of the source stays the same, so its length on the timeline changes; a clip that would get
+ * shorter than MIN_CLIP is lengthened at its end where the source allows. Photos keep speed 1.
+ */
+export function setSpeed(project: Project, id: string, speed: number): Project {
+  const clip = project.clips.find((c) => c.id === id);
+  if (!clip || clip.kind !== 'video' || !Number.isFinite(speed)) return project;
+  const next = Math.round(Math.min(MAX_SPEED, Math.max(MIN_SPEED, speed)) * 100) / 100;
+  if (next === clip.speed) return project;
+  return updateClip(project, id, (c) => {
+    const changed = { ...c, speed: next };
+    const max = c.source.duration ?? Number.POSITIVE_INFINITY;
+    const out = Math.min(max, Math.max(c.out, c.in + minSpan(changed)));
+    return { ...changed, out };
+  });
 }
 
 export const setColor = (project: Project, id: string, color: Partial<ColorAdjust>): Project =>
@@ -210,4 +238,49 @@ export function setCanvasAspect(project: Project, aspect: number | null): Projec
   const size = a >= 1 ? { width: even(longEdge), height: even(longEdge / a) } : { width: even(longEdge * a), height: even(longEdge) };
   if (size.width === width && size.height === height) return project;
   return { ...project, canvas: { ...project.canvas, ...size } };
+}
+
+/** The soundtrack settings a newly added song starts with. */
+export const DEFAULT_SOUNDTRACK = { in: 0, volume: 1, fadeIn: 0, fadeOut: 2_000_000 } as const;
+
+/**
+ * Adds a song (or replaces the current one, keeping its volume and fades). `file` identifies
+ * it: name, size in bytes, length.
+ */
+export function setSoundtrack(project: Project, file: { name: string; size: number; duration: Micros }): Project {
+  const keep = project.soundtrack ?? DEFAULT_SOUNDTRACK;
+  const duration = Math.max(0, Math.round(file.duration));
+  const soundtrack: Soundtrack = {
+    name: file.name,
+    size: Math.max(0, Math.round(file.size)),
+    duration,
+    in: 0,
+    volume: keep.volume,
+    fadeIn: keep.fadeIn,
+    fadeOut: keep.fadeOut,
+  };
+  return { ...project, soundtrack };
+}
+
+export const removeSoundtrack = (project: Project): Project => (project.soundtrack ? { ...project, soundtrack: null } : project);
+
+/** Changes the soundtrack's start in the song, volume or fades (clamped to sensible values). */
+export function updateSoundtrack(project: Project, change: Partial<Pick<Soundtrack, 'in' | 'volume' | 'fadeIn' | 'fadeOut'>>): Project {
+  const st = project.soundtrack;
+  if (!st) return project;
+  const next = { ...st, ...change };
+  next.in = Math.round(Math.max(0, Math.min(next.in, Math.max(0, st.duration - MIN_CLIP))));
+  next.volume = Math.max(0, Math.min(2, next.volume));
+  next.fadeIn = Math.round(Math.max(0, next.fadeIn));
+  next.fadeOut = Math.round(Math.max(0, next.fadeOut));
+  return { ...project, soundtrack: next };
+}
+
+/** Sets every video clip's own sound to `volume` (0..2): the "original sound" level. */
+export function setClipsVolume(project: Project, volume: number): Project {
+  const v = Math.max(0, Math.min(2, volume));
+  return replaceClips(
+    project,
+    project.clips.map((c) => (c.kind === 'video' && c.audio.volume !== v ? { ...c, audio: { ...c.audio, volume: v } } : c)),
+  );
 }

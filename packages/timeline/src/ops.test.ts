@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_IMAGE_DURATION, MIN_CLIP, createProject, newClip } from './defaults.ts';
+import { MAX_IMAGE_DURATION, MAX_SPEED, MIN_CLIP, MIN_SPEED, createProject, newClip } from './defaults.ts';
 import {
   applyColorToAll,
   cropForAspect,
@@ -13,6 +13,9 @@ import {
   removeClip,
   rotateQuarter,
   setColor,
+  setSpeed,
+  sourceAt,
+  offsetOf,
   splitAt,
   trimClip,
 } from './ops.ts';
@@ -132,6 +135,56 @@ describe('trimClip', () => {
     expect(t.audio.fadeIn + t.audio.fadeOut).toBeLessThanOrEqual(7 * SECOND);
     expect(t.audio.fadeIn).toBe(6 * SECOND);
     expect(t.audio.fadeOut).toBe(SECOND);
+  });
+});
+
+describe('setSpeed', () => {
+  it('changes a video clip’s length on the timeline, not its part of the source', () => {
+    const { project } = sample();
+    const id = project.clips[0]!.id;
+    const fast = setSpeed(project, id, 2);
+    expect(fast.clips[0]!).toMatchObject({ in: 0, out: 10 * SECOND, speed: 2 });
+    expect(projectDuration(fast)).toBe(12 * SECOND);
+    expect(clipStarts(fast)).toEqual([0, 5 * SECOND, 8 * SECOND]);
+    const slow = setSpeed(project, id, 0.5);
+    expect(projectDuration(slow)).toBe(27 * SECOND);
+  });
+  it('maps timeline time to source time at the clip’s speed', () => {
+    const { project } = sample();
+    const p = setSpeed(trimClip(project, project.clips[0]!.id, 'start', 2 * SECOND), project.clips[0]!.id, 2);
+    const at = locate(p, SECOND)!;
+    expect(at.sourceTime).toBe(4 * SECOND);
+    expect(sourceAt(p.clips[0]!, SECOND)).toBe(4 * SECOND);
+    expect(offsetOf(p.clips[0]!, 4 * SECOND)).toBe(SECOND);
+    // The next clip starts after (10 - 2) / 2 = 4 s.
+    expect(locate(p, 4 * SECOND)?.index).toBe(1);
+  });
+  it('splits a fast clip so both pieces play the same frames', () => {
+    const { project, newId } = sample();
+    const p = setSpeed(project, project.clips[0]!.id, 2);
+    const [first, second] = splitAt(p, 2 * SECOND, newId).clips;
+    expect([first!.in, first!.out, first!.speed]).toEqual([0, 4 * SECOND, 2]);
+    expect([second!.in, second!.out, second!.speed]).toEqual([4 * SECOND, 10 * SECOND, 2]);
+  });
+  it('keeps trims at least MIN_CLIP long on the timeline', () => {
+    const { project } = sample();
+    const id = project.clips[0]!.id;
+    const p = trimClip(setSpeed(project, id, 4), id, 'end', 0);
+    expect(p.clips[0]!.out).toBe(4 * MIN_CLIP);
+  });
+  it('clamps, rounds and ignores photos', () => {
+    const { project } = sample();
+    expect(setSpeed(project, project.clips[0]!.id, 100).clips[0]!.speed).toBe(MAX_SPEED);
+    expect(setSpeed(project, project.clips[0]!.id, 0).clips[0]!.speed).toBe(MIN_SPEED);
+    expect(setSpeed(project, project.clips[0]!.id, 1.234).clips[0]!.speed).toBe(1.23);
+    expect(setSpeed(project, project.clips[1]!.id, 2)).toBe(project);
+    expect(setSpeed(project, project.clips[0]!.id, 1)).toBe(project);
+  });
+  it('shortens fades that no longer fit', () => {
+    const { project } = sample();
+    const faded = { ...project, clips: project.clips.map((c, i) => (i === 0 ? { ...c, audio: { ...c.audio, fadeIn: 3 * SECOND, fadeOut: 3 * SECOND } } : c)) };
+    const c = setSpeed(faded, project.clips[0]!.id, 4).clips[0]!;
+    expect(c.audio.fadeIn + c.audio.fadeOut).toBeLessThanOrEqual(2.5 * SECOND);
   });
 });
 
