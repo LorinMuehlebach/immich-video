@@ -767,8 +767,9 @@
   .scroller {
     overflow-x: auto;
     overflow-y: hidden;
-    /* Horizontal swipes scroll natively; pinches are handled here (no page zoom). */
-    touch-action: pan-x;
+    /* Swipes scroll natively (sideways: scrub; up and down: the tools under it on phones);
+       pinches are handled here (no page zoom). */
+    touch-action: pan-x pan-y;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
     cursor: grab;
@@ -906,6 +907,14 @@
     background: var(--panel-2);
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
     z-index: 20;
+  }
+  /* Phones: the timeline is at the top of a scrolling area that would cut off a menu above it,
+     so the menu opens under the clips. */
+  @media not ((min-width: 900px) and (orientation: landscape)) {
+    .transition-menu {
+      bottom: auto;
+      top: 96px; /* SOUND_TOP: under the clips */
+    }
   }
   .kinds {
     display: grid;

@@ -309,44 +309,48 @@
         <span class="time"></span>
         <button class="icon" onclick={split} aria-label="Split at playhead"><Icon path={mdiScissorsCutting} /></button>
       </div>
-
-      <Timeline
-        {project}
-        time={player.time}
-        playing={player.playing}
-        {selectedId}
-        onseek={(t) => {
-          player?.pause();
-          player?.seek(t);
-        }}
-        onselect={(id) => {
-          selectedId = id;
-          selectedSoundId = null;
-          if (tab === 'music') tab = 'clip';
-        }}
-        {selectedSoundId}
-        peaks={music?.peaks ?? {}}
-        {hasFile}
-        onselectsound={selectSound}
-        onselectclipsound={(id) => {
-          selectedId = id;
-          selectedSoundId = null;
-          tab = 'audio';
-        }}
-        onsoundmove={(id, start) => project && commit(moveSoundtrack(project, id, start), `smove:${id}`)}
-        onsoundtrim={(id, edge, t) => project && commit(trimSoundtrack(project, id, edge, t), `strim:${id}:${edge}`)}
-        onsoundfade={(id, which, length) => project && commit(updateSoundtrack(project, id, { [which]: length }), `s${which}:${id}`)}
-        onclipfade={(id, which, length) =>
-          project && commit(updateClip(project, id, (c) => ({ ...c, audio: { ...c.audio, [which]: length } })), `${which.toLowerCase()}:${id}`)}
-        onaddmusic={() => chooseMusic({ kind: 'add' })}
-        ontrim={trim}
-        ontrimend={() => {}}
-        ontransition={(id, t, key) => project && commit(setTransition(project, id, t), key)}
-        ontransitionall={(t) => project && commit(setAllTransitions(project, t))}
-      />
     </main>
 
-    <aside class="side">
+    <!-- Phones: the timeline and the tools scroll together under the fixed picture and transport. -->
+    <div class="lower">
+      <div class="tl">
+        <Timeline
+          {project}
+          time={player.time}
+          playing={player.playing}
+          {selectedId}
+          onseek={(t) => {
+            player?.pause();
+            player?.seek(t);
+          }}
+          onselect={(id) => {
+            selectedId = id;
+            selectedSoundId = null;
+            if (tab === 'music') tab = 'clip';
+          }}
+          {selectedSoundId}
+          peaks={music?.peaks ?? {}}
+          {hasFile}
+          onselectsound={selectSound}
+          onselectclipsound={(id) => {
+            selectedId = id;
+            selectedSoundId = null;
+            tab = 'audio';
+          }}
+          onsoundmove={(id, start) => project && commit(moveSoundtrack(project, id, start), `smove:${id}`)}
+          onsoundtrim={(id, edge, t) => project && commit(trimSoundtrack(project, id, edge, t), `strim:${id}:${edge}`)}
+          onsoundfade={(id, which, length) => project && commit(updateSoundtrack(project, id, { [which]: length }), `s${which}:${id}`)}
+          onclipfade={(id, which, length) =>
+            project && commit(updateClip(project, id, (c) => ({ ...c, audio: { ...c.audio, [which]: length } })), `${which.toLowerCase()}:${id}`)}
+          onaddmusic={() => chooseMusic({ kind: 'add' })}
+          ontrim={trim}
+          ontrimend={() => {}}
+          ontransition={(id, t, key) => project && commit(setTransition(project, id, t), key)}
+          ontransitionall={(t) => project && commit(setAllTransitions(project, t))}
+        />
+      </div>
+
+      <aside class="side">
       <ToolPanel
         {project}
         {selectedId}
@@ -359,7 +363,8 @@
         onaddmusic={() => chooseMusic({ kind: 'add' })}
         onreplacemusic={(id) => chooseMusic({ kind: 'replace', id })}
       />
-    </aside>
+      </aside>
+    </div>
   </div>
 
   {#if exporting}
@@ -404,9 +409,21 @@
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
   }
-  /* Phones: one column (the picture, transport, timeline, then the tools). Laptops and tablets
-     held sideways: the tools in a column on the right, only the timeline under the picture. */
-  .stage,
+  /* Phones: one column. The picture and the transport stay put at the top; the timeline and the
+     tools under them scroll up and down together. Laptops and tablets held sideways: the tools in
+     a column on the right, only the timeline under the picture. */
+  .stage {
+    flex: none;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: 50dvh;
+  }
+  .lower {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   .side {
     display: contents;
   }
@@ -414,18 +431,32 @@
     .editor {
       display: grid;
       grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 420px);
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-areas:
+        'top top'
+        'stage side'
+        'tl side';
     }
     .top {
-      grid-column: 1 / -1;
+      grid-area: top;
     }
     .stage {
+      grid-area: stage;
       display: flex;
       flex-direction: column;
+      height: auto;
       min-height: 0;
       min-width: 0;
     }
+    .lower {
+      display: contents;
+    }
+    .tl {
+      grid-area: tl;
+      min-width: 0;
+    }
     .side {
+      grid-area: side;
       display: flex;
       flex-direction: column;
       min-height: 0;

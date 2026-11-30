@@ -192,19 +192,28 @@
 {/if}
 
 <style>
+  /* All six fit across a phone, and stay in view under the tool tabs while the sliders scroll
+     (ToolPanel sets --tools-sticky to where they end). */
   .sections {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    margin-bottom: 4px;
+    margin: 0 -4px 4px;
+    padding: 4px;
+    position: sticky;
+    top: var(--tools-sticky, 0px);
+    z-index: 4;
+    background: var(--panel);
   }
   .sections button {
-    flex: none;
+    min-width: 0;
     min-height: 34px;
-    padding: 4px 12px;
+    padding: 4px 2px;
     font-size: 13px;
     position: relative;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .dot {
     position: absolute;

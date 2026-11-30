@@ -311,6 +311,10 @@
     display: flex;
     background: var(--panel);
     border-bottom: 1px solid var(--line);
+    /* Phones: stays in view while the tools scroll under the picture (App.svelte). */
+    position: sticky;
+    top: 0;
+    z-index: 5;
   }
   .tabs button {
     flex: 1;
@@ -330,9 +334,10 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    overflow-y: auto;
-    max-height: 32dvh;
     background: var(--panel);
+    /* Phones: the panel grows and App's area under the picture scrolls, so sticky rows inside
+       (the Colour sections) stick under the tabs, which end here. */
+    --tools-sticky: 53px;
   }
   .row {
     display: flex;
@@ -369,6 +374,9 @@
       flex: 1;
       max-height: none;
       padding: 12px 16px;
+      /* The side column: the panel scrolls itself, under the tabs. */
+      overflow-y: auto;
+      --tools-sticky: 0px;
     }
   }
   .center {
