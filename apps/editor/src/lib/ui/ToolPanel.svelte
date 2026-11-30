@@ -46,6 +46,9 @@
     mdiVolumeHigh,
     mdiVolumeOff,
   } from '@mdi/js';
+  import { thumbnailUrl } from '../api.ts';
+  import type { LookPreview } from '../look-thumbs.ts';
+  import type { Player } from '../player.svelte.ts';
   import Icon from './Icon.svelte';
   import ColorPanel from './ColorPanel.svelte';
   import Slider from './Slider.svelte';
@@ -61,6 +64,7 @@
     onselectsound,
     onaddmusic,
     onreplacemusic,
+    player = null,
   }: {
     project: Project;
     selectedId: string | null;
@@ -75,6 +79,8 @@
     onaddmusic: () => void;
     /** Pick a file for soundtrack `id`: another song, or its own file again on this device. */
     onreplacemusic: (id: string) => void;
+    /** For the look thumbnails (the clip's frame at the playhead). */
+    player?: Player | null;
   } = $props();
 
   const index = $derived(project.clips.findIndex((c) => c.id === selectedId));
@@ -96,6 +102,21 @@
   const seconds = (v: number) => `${v.toFixed(1)} s`;
 
   const canvasAspect = $derived(project.canvas.width / project.canvas.height);
+
+  const lookPreview = $derived.by((): LookPreview | undefined => {
+    const p = player;
+    const c = clip;
+    if (!p || !c) return undefined;
+    return {
+      clipId: c.id,
+      transform: c.transform,
+      aspect: canvasAspect,
+      // Only while paused: playing would redraw the thumbnails every frame.
+      tick: p.playing ? -1 : p.tick,
+      frame: () => p.frameOf(c.id),
+      still: thumbnailUrl(c.assetId, 'preview'),
+    };
+  });
   const sameAspect = (a: number) => Math.abs(a - canvasAspect) < 0.01;
 </script>
 
@@ -256,7 +277,7 @@
       {/each}
     </div>
   {:else if tab === 'color'}
-    <ColorPanel color={clip.color} onchange={(next, key) => onchange(updateClip(project, clip.id, (c) => ({ ...c, color: next })), key && `${key}:${clip.id}`)} />
+    <ColorPanel color={clip.color} preview={lookPreview} onchange={(next, key) => onchange(updateClip(project, clip.id, (c) => ({ ...c, color: next })), key && `${key}:${clip.id}`)} />
     <div class="row">
       <button onclick={() => onchange(updateClip(project, clip.id, (c) => ({ ...c, color: neutralColor() })))}>Reset</button>
       <button onclick={() => onchange(applyColorToAll(project, clip.id))}>Apply to all clips</button>

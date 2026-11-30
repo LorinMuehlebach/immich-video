@@ -362,6 +362,7 @@
         onselectsound={selectSound}
         onaddmusic={() => chooseMusic({ kind: 'add' })}
         onreplacemusic={(id) => chooseMusic({ kind: 'replace', id })}
+        {player}
       />
       </aside>
     </div>

@@ -135,6 +135,11 @@ export class FrameRenderer {
     this.#lutTextures.set(lut, tex);
   }
 
+  /** Frees the GPU memory now rather than when the canvas is collected (browsers cap live contexts). */
+  dispose(): void {
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+
   #loc(name: string): WebGLUniformLocation | null {
     if (!this.#u.has(name)) this.#u.set(name, this.gl.getUniformLocation(this.#program, `u_${name}`));
     return this.#u.get(name)!;

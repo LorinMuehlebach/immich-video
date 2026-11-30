@@ -23,6 +23,14 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ### Latest changes
 
+- **Look thumbnails** in the Looks tab: each look (built-in and custom) drawn on the selected
+  clip's frame at the playhead, with the clip's crop and other colour settings (the chosen look
+  at its amount, the others at 100 %). When the playhead isn't on the clip, Immich's preview
+  still is used. A second small `FrameRenderer` (`lib/look-thumbs.ts`) draws them while the
+  section is open and is freed when it closes (`FrameRenderer.dispose`); redrawn 120 ms after
+  an edit or a new paused frame, not while playing. Checked headless (desktop and phone width,
+  no errors); **the still fallback (playhead on another clip) not seen yet**.
+
 - **Sound lanes in the timeline:** under the clips, each clip's own sound (volume, fades,
   transitions drawn as a level; tap it for the Audio tab), then music lanes. `project.soundtracks`
   replaces the single `soundtrack` (old projects are converted on read). Songs are added at the
@@ -130,8 +138,7 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 1. **Colour:** try the custom looks by hand (import, preview, export, another browser).
    Open points:
-   - texture / clarity / dehaze need blurred passes (immich-raw's band split) — left out;
-   - look thumbnails (render the current frame per look).
+   - texture / clarity / dehaze need blurred passes (immich-raw's band split) — left out.
 2. **Export, still open:**
    - run it in a worker; the sound mix is held in memory (~23 MB per minute);
    - Safari/iOS: AAC config (`aacLcAudioSpecificConfig`, WebKit 302253), OPFS `createWritable`;

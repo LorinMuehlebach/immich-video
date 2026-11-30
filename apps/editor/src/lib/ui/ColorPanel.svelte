@@ -27,11 +27,22 @@
     type WheelId,
   } from '@immich-video/timeline';
   import { mdiClose, mdiPlus } from '@mdi/js';
+  import { untrack } from 'svelte';
+  import { LookThumbs, type LookPreview } from '../look-thumbs.ts';
   import { lutLibrary } from '../luts.svelte.ts';
   import Icon from './Icon.svelte';
   import Slider from './Slider.svelte';
 
-  let { color, onchange }: { color: ColorAdjust; onchange: (next: ColorAdjust, key?: string) => void } = $props();
+  let {
+    color,
+    onchange,
+    preview,
+  }: {
+    color: ColorAdjust;
+    onchange: (next: ColorAdjust, key?: string) => void;
+    /** The clip's picture, for the look thumbnails (none without it). */
+    preview?: LookPreview;
+  } = $props();
 
   type Section = 'basic' | 'looks' | 'curve' | 'mixer' | 'grading' | 'effects';
   const SECTIONS: { id: Section; label: string }[] = [
@@ -103,6 +114,76 @@
     if (last) pickLut(last);
   }
 
+  // Look thumbnails: the clip's picture with the current settings and each look (at full amount;
+  // the chosen one at its amount, like the preview). Drawn while the Looks section is open.
+  const canvases = new Map<string, HTMLCanvasElement>();
+  let canvasCount = $state(0);
+  let thumbs: LookThumbs | null = null;
+  let drawSeq = 0;
+  /** The thumbnails' width/height: the project's, between square and 16:9. */
+  const thumbAspect = $derived(Math.min(16 / 9, Math.max(1, preview?.aspect ?? 16 / 9)));
+
+  function thumb(node: HTMLCanvasElement, key: string) {
+    canvases.set(key, node);
+    canvasCount++;
+    return {
+      destroy() {
+        if (canvases.get(key) === node) canvases.delete(key);
+      },
+    };
+  }
+
+  function thumbColor(key: string): ColorAdjust | null {
+    if (key === 'none') return { ...color, look: null, lut: null };
+    if (key.startsWith('lut:')) {
+      const ref = lutLibrary.list.find((l) => l.id === key.slice(4));
+      return ref ? { ...color, look: null, lut: ref, lookAmount: color.lut?.id === ref.id ? color.lookAmount : 100 } : null;
+    }
+    const id = key as LookId;
+    return { ...color, look: id, lut: null, lookAmount: color.look === id ? color.lookAmount : 100 };
+  }
+
+  async function drawThumbs(p: LookPreview) {
+    const seq = ++drawSeq;
+    try {
+      thumbs ??= new LookThumbs();
+    } catch {
+      return; // no WebGL for a second canvas: the looks show as text only
+    }
+    let picture = p.frame();
+    if (!picture && !thumbs.has(p.clipId)) {
+      const img = await thumbs.still(p.still);
+      if (seq !== drawSeq || !thumbs) return;
+      if (img) picture = { source: img, width: img.naturalWidth, height: img.naturalHeight };
+    }
+    const jobs = [...canvases].flatMap(([key, canvas]) => {
+      const c = thumbColor(key);
+      return c ? [{ canvas, color: c }] : [];
+    });
+    thumbs.render(picture, p.clipId, p.transform, thumbAspect, lutLibrary.map, jobs);
+  }
+
+  $effect(() => {
+    if (section !== 'looks' || !preview) return;
+    // Redraw on a new frame, an edit, new thumbnails or a change of the custom looks.
+    const p = preview;
+    void p.tick;
+    void color;
+    void canvasCount;
+    void lutLibrary.list;
+    const timer = setTimeout(() => untrack(() => void drawThumbs(p)), thumbs ? 120 : 0);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    if (section !== 'looks') return;
+    return () => {
+      drawSeq++;
+      thumbs?.dispose();
+      thumbs = null;
+    };
+  });
+
   async function removeLut(ref: LutRef) {
     if (!confirm(`Remove “${ref.name}” from this browser? Clips that use it show without it until you import it again.`)) return;
     try {
@@ -137,16 +218,21 @@
   {/each}
 {:else if section === 'looks'}
   <div class="looks">
-    <button class="look" class:active={!color.look && !color.lut} onclick={() => pickLook(null)}><strong>None</strong><small>your settings only</small></button>
+    <button class="look" class:active={!color.look && !color.lut} onclick={() => pickLook(null)}
+      >{#if preview}<canvas use:thumb={'none'} style:aspect-ratio={thumbAspect} aria-hidden="true"></canvas>{/if}<strong>None</strong><small>your settings only</small></button
+    >
     {#each LOOK_IDS as id (id)}
-      <button class="look" class:active={color.look === id} onclick={() => pickLook(id)}><strong>{LOOKS[id].label}</strong><small>{LOOKS[id].note}</small></button>
+      <button class="look" class:active={color.look === id} onclick={() => pickLook(id)}
+        >{#if preview}<canvas use:thumb={id} style:aspect-ratio={thumbAspect} aria-hidden="true"></canvas>{/if}<strong>{LOOKS[id].label}</strong><small>{LOOKS[id].note}</small></button
+      >
     {/each}
   </div>
   <h3 class="sub">Custom looks</h3>
   <div class="looks">
     {#each lutLibrary.list as l (l.id)}
-      <div class="custom" class:active={color.lut?.id === l.id}>
-        <button class="look" class:active={color.lut?.id === l.id} onclick={() => pickLut(l)}><strong>{l.name}</strong><small>.cube LUT</small></button>
+      <div class="custom" class:thumbs={!!preview} class:active={color.lut?.id === l.id}>
+        <button class="look" class:active={color.lut?.id === l.id} onclick={() => pickLut(l)}
+          >{#if preview}<canvas use:thumb={`lut:${l.id}`} style:aspect-ratio={thumbAspect} aria-hidden="true"></canvas>{/if}<strong>{l.name}</strong><small>.cube LUT</small></button>
         <button class="remove" aria-label="Remove {l.name} from this browser" title="Remove from this browser" onclick={() => removeLut(l)}><Icon path={mdiClose} size={16} /></button>
       </div>
     {/each}
@@ -318,6 +404,13 @@
   .look strong {
     font-size: 14px;
   }
+  .look canvas {
+    display: block;
+    width: 100%;
+    margin-bottom: 6px;
+    border-radius: 4px;
+    background: #000;
+  }
   .look small {
     color: var(--muted);
     font-size: 11px;
@@ -344,8 +437,22 @@
     color: var(--muted);
   }
   .custom .look {
-    padding-right: 30px;
     overflow: hidden;
+  }
+  .custom .look strong {
+    padding-right: 20px;
+  }
+  .custom.thumbs .look strong {
+    padding-right: 0;
+  }
+  .custom.thumbs .remove {
+    top: 12px;
+    right: 12px;
+    min-height: 26px;
+    min-width: 26px;
+    border-radius: 13px;
+    background: rgb(0 0 0 / 0.55);
+    color: #fff;
   }
   .custom .look strong {
     overflow: hidden;

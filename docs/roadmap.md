@@ -64,6 +64,7 @@ What to check:
 - [x] Speed changes
 - [x] Colour like immich-raw: Basic, Tone Curve, Color Mixer, Color Grading, Effects, movie looks
 - [x] Import .cube LUTs as custom looks (kept in the browser, named by the table's SHA-256)
+- [x] Look thumbnails: each look drawn on the clip's current frame
 - [ ] Texture / clarity / dehaze (need blurred passes)
 - [ ] Ken Burns pans on photos
 - [ ] Move `packages/kit` and the front container into **immich-plugins**

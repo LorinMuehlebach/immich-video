@@ -151,6 +151,12 @@ export class Player {
     return out;
   }
 
+  /** The picture of clip `clipId` now, when it shows at the playhead and has a frame. */
+  frameOf(clipId: string): { source: HTMLVideoElement | HTMLImageElement; width: number; height: number } | null {
+    const f = this.frames().find((f) => f.clip.id === clipId);
+    return f?.source ? { source: f.source, width: f.width, height: f.height } : null;
+  }
+
   /** Jumps to timeline time `t` (clamped). Keeps playing if playing. */
   seek(t: Micros): void {
     const end = this.duration;
