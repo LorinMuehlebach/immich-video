@@ -200,3 +200,26 @@ void main() {
   finish(clamp(enc, 0.0, 1.0));
 }
 `;
+
+// Overlays (text, photos): a textured quad per overlay, drawn over the frame. The pictures are
+// premultiplied; u_alpha fades the whole overlay.
+export const OVERLAY_VERTEX = /* glsl */ `#version 300 es
+in vec2 a_pos;
+in vec2 a_uv;
+out vec2 v_uv;
+void main() {
+  v_uv = a_uv;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`;
+
+export const OVERLAY_FRAGMENT = /* glsl */ `#version 300 es
+precision mediump float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_tex;
+uniform float u_alpha;
+void main() {
+  outColor = texture(u_tex, v_uv) * u_alpha;
+}
+`;

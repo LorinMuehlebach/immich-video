@@ -3,7 +3,7 @@
 import { effectiveColor, type ColorAdjust, type CubeLut, type Rotation, type Transform } from '@immich-video/timeline';
 import { colorUniforms, type ColorUniforms } from './color.ts';
 import { placement, rotatedSize, straightenZoom } from './geometry.ts';
-import { FRAGMENT, VERTEX } from './shaders.ts';
+import { FRAGMENT, OVERLAY_FRAGMENT, OVERLAY_VERTEX, VERTEX } from './shaders.ts';
 
 export type FrameSource = TexImageSource;
 
@@ -24,6 +24,25 @@ export interface Layer {
   dipColor?: readonly [number, number, number];
 }
 
+/**
+ * An overlay to draw over the frame: its picture (kept as a texture by `key` until the picture
+ * object changes), where it goes (overlayQuad), and its opacity.
+ */
+export interface OverlayDraw {
+  key: string;
+  source: TexImageSource;
+  quad: Float32Array;
+  alpha: number;
+}
+
+function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram {
+  const program = gl.createProgram()!;
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertex));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragment));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`program: ${gl.getProgramInfoLog(program)}`);
+  return program;
+}
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type)!;
@@ -36,6 +55,10 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
 export class FrameRenderer {
   readonly gl: WebGL2RenderingContext;
   #program: WebGLProgram;
+  #vao: WebGLVertexArrayObject;
+  #overlay: { program: WebGLProgram; vao: WebGLVertexArrayObject; buffer: WebGLBuffer; alpha: WebGLUniformLocation | null };
+  /** The overlays' textures by key, with the picture each holds. */
+  #overlayTextures = new Map<string, { texture: WebGLTexture; source: TexImageSource }>();
   #textures: [WebGLTexture, WebGLTexture];
   #u = new Map<string, WebGLUniformLocation | null>();
   #toneTexture: WebGLTexture;
@@ -55,20 +78,37 @@ export class FrameRenderer {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false }) as WebGL2RenderingContext | null;
     if (!gl) throw new Error('WebGL2 is not available');
     this.gl = gl;
-    const program = gl.createProgram()!;
-    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
-    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`program: ${gl.getProgramInfoLog(program)}`);
+    const program = link(gl, VERTEX, FRAGMENT);
     this.#program = program;
     gl.useProgram(program);
 
+    this.#vao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.#vao);
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(program, 'a_pos');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    // Overlays: a textured quad each (x, y, u, v per corner), on texture unit 3.
+    const op = link(gl, OVERLAY_VERTEX, OVERLAY_FRAGMENT);
+    const ovao = gl.createVertexArray()!;
+    gl.bindVertexArray(ovao);
+    const obuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, obuf);
+    gl.bufferData(gl.ARRAY_BUFFER, 16 * 4, gl.DYNAMIC_DRAW);
+    const opos = gl.getAttribLocation(op, 'a_pos');
+    const ouv = gl.getAttribLocation(op, 'a_uv');
+    gl.enableVertexAttribArray(opos);
+    gl.vertexAttribPointer(opos, 2, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(ouv);
+    gl.vertexAttribPointer(ouv, 2, gl.FLOAT, false, 16, 8);
+    gl.useProgram(op);
+    gl.uniform1i(gl.getUniformLocation(op, 'u_tex'), 3);
+    this.#overlay = { program: op, vao: ovao, buffer: obuf, alpha: gl.getUniformLocation(op, 'u_alpha') };
+    gl.bindVertexArray(this.#vao);
+    gl.useProgram(program);
 
     const texture = () => {
       const t = gl.createTexture()!;
@@ -195,6 +235,57 @@ export class FrameRenderer {
     return true;
   }
 
+  /**
+   * Draws overlays over what is on the canvas, in order (the last on top). Pictures are uploaded
+   * when new or changed; textures of overlays not in `items` are freed.
+   */
+  drawOverlays(items: readonly OverlayDraw[]): void {
+    const gl = this.gl;
+    const keep = new Set(items.map((i) => i.key));
+    for (const [key, t] of this.#overlayTextures) {
+      if (!keep.has(key)) {
+        gl.deleteTexture(t.texture);
+        this.#overlayTextures.delete(key);
+      }
+    }
+    if (!items.length) return;
+    const o = this.#overlay;
+    gl.useProgram(o.program);
+    gl.bindVertexArray(o.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, o.buffer);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.enable(gl.BLEND);
+    // Premultiplied pictures: no dark fringes where transparent pixels are filtered in.
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.activeTexture(gl.TEXTURE3);
+    for (const item of items) {
+      let t = this.#overlayTextures.get(item.key);
+      if (!t) {
+        const texture = gl.createTexture()!;
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        t = { texture, source: null as unknown as TexImageSource };
+        this.#overlayTextures.set(item.key, t);
+      } else gl.bindTexture(gl.TEXTURE_2D, t.texture);
+      if (t.source !== item.source) {
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, item.source);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        t.source = item.source;
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, item.quad);
+      gl.uniform1f(o.alpha, Math.min(1, Math.max(0, item.alpha)));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    gl.disable(gl.BLEND);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindVertexArray(this.#vao);
+    gl.useProgram(this.#program);
+  }
+
   /** The colour's uniforms, recomputed only when the colour object changes (edits make new ones). */
   #colorUniforms(c: ColorAdjust): ColorUniforms {
     if (c !== this.#lastColor || !this.#colorU) {
@@ -215,6 +306,7 @@ export class FrameRenderer {
     // Quarter turns add up (both about the centre), and the crop is in the finally turned picture.
     const t = { ...look.transform, rotate: ((look.transform.rotate + turn) % 360) as Rotation };
     gl.useProgram(this.#program);
+    gl.bindVertexArray(this.#vao);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const c = this.#colorUniforms(look.color);
     gl.activeTexture(gl.TEXTURE1);

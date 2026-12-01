@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { FONT_FILES } from '../fonts.ts';
+  import { overlayImages } from '../overlay-images.svelte.ts';
   // Export: renders the project to an MP4 in this browser, then saves it to Immich next to the
   // original (or downloads it). Shows what will be made, progress with a cancel button, and the
   // result.
@@ -205,6 +207,9 @@
           videoUrls: (id) => [originalUrl(id), playbackUrl(id)],
           image: loadImage,
           music: musicFiles,
+          // A copy: the export closes its bitmaps, the preview keeps using the cached ones.
+          overlayImage: async (id) => createImageBitmap(await overlayImages.get(id)),
+          fonts: FONT_FILES,
           requestInit: { credentials: 'same-origin' },
         },
         // Rendering is most of the work; uploading gets the last 10 % of the bar.

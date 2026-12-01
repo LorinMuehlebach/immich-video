@@ -11,8 +11,12 @@
     snapToFrame,
     setAllTransitions,
     addSoundtrack,
+    addImageOverlay,
+    addTextOverlay,
+    overlayStateAt,
     moveSoundtrack,
     removeSoundtrack,
+    removeOverlay,
     replaceSoundtrackFile,
     soundtrackAt,
     soundtrackFileKey,
@@ -53,7 +57,11 @@
   /** A selected soundtrack (the Music tab shows it); null: the clip `selectedId` is selected. */
   let selectedSoundId = $state<string | null>(null);
   let tab = $state<Tab>('clip');
+  /** The overlay the Text tab edits. */
+  let selectedOverlayId = $state<string | null>(null);
   let adding = $state(false);
+  /** The Add sheet picks photos to put over the video (not clips). */
+  let addingPhotos = $state(false);
   let exporting = $state(false);
   let saving = $state(false);
   let toast = $state('');
@@ -141,6 +149,46 @@
     if (next !== 'music') selectedSoundId = null;
   }
 
+  /** Selects an overlay; when it isn't showing at the playhead, goes to where it is fully in. */
+  function selectOverlay(id: string | null) {
+    selectedOverlayId = id;
+    if (id) tab = 'text';
+    const o = project?.overlays.find((x) => x.id === id);
+    if (!o || !player) return;
+    const state = overlayStateAt(o, player.time);
+    if (!state || state.opacity < o.opacity) {
+      player.pause();
+      player.seek(Math.min(o.start + o.in.duration, Math.round((o.start + o.end) / 2)));
+    }
+  }
+
+  function addText() {
+    if (!project) return;
+    const id = newId();
+    player?.pause();
+    commit(addTextOverlay(project, id));
+    selectOverlay(id);
+  }
+
+  function addPhotos(assets: AssetInfo[]) {
+    addingPhotos = false;
+    if (!project || !assets.length) return;
+    let next = project;
+    let last: string | null = null;
+    for (const a of assets) {
+      last = newId();
+      next = addImageOverlay(next, { assetId: a.assetId, width: a.width ?? 1, height: a.height ?? 1 }, last);
+    }
+    player?.pause();
+    commit(next);
+    selectOverlay(last);
+  }
+
+  // A removed overlay (delete, undo) isn't selected any more.
+  $effect(() => {
+    if (project && selectedOverlayId && !project.overlays.some((o) => o.id === selectedOverlayId)) selectedOverlayId = null;
+  });
+
   // A removed soundtrack (delete, undo) isn't selected any more.
   $effect(() => {
     if (project && selectedSoundId && !project.soundtracks.some((s) => s.id === selectedSoundId)) selectedSoundId = null;
@@ -178,6 +226,10 @@
 
   function deleteSelected() {
     if (!project) return;
+    if (tab === 'text') {
+      if (selectedOverlayId) commit(removeOverlay(project, selectedOverlayId));
+      return;
+    }
     if (selectedSoundId) commit(removeSoundtrack(project, selectedSoundId));
     else if (selectedId && project.clips.length > 1) commit(removeClip(project, selectedId));
   }
@@ -246,7 +298,7 @@
 
   function onKey(e: KeyboardEvent) {
     if (!history || !player || !project) return;
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'z') history[e.shiftKey ? 'redo' : 'undo']();
     else if (mod && e.key.toLowerCase() === 'y') history.redo();
@@ -296,7 +348,13 @@
     </header>
 
     <main class="stage">
-      <Preview {player} {project} />
+      <Preview
+        {player}
+        {project}
+        selectedOverlayId={tab === 'text' ? selectedOverlayId : null}
+        onselectoverlay={selectOverlay}
+        onchange={(next, key) => commit(next, key)}
+      />
 
       <div class="transport">
         <button class="icon" onclick={() => (adding = true)} aria-label="Add clips"><Icon path={mdiPlus} /></button>
@@ -363,6 +421,10 @@
         onaddmusic={() => chooseMusic({ kind: 'add' })}
         onreplacemusic={(id) => chooseMusic({ kind: 'replace', id })}
         {player}
+        {selectedOverlayId}
+        onselectoverlay={selectOverlay}
+        onaddtext={addText}
+        onaddphoto={() => (addingPhotos = true)}
       />
       </aside>
     </div>
@@ -396,6 +458,9 @@
   />
   {#if adding}
     <AddSheet around={opened.anchor.takenAt} onadd={add} onclose={() => (adding = false)} />
+  {/if}
+  {#if addingPhotos}
+    <AddSheet photos around={opened.anchor.takenAt} onadd={addPhotos} onclose={() => (addingPhotos = false)} />
   {/if}
   {#if toast}<div class="toast" role="status">{toast}</div>{/if}
 {/if}

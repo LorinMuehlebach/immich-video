@@ -121,6 +121,66 @@ export interface Soundtrack {
   fadeOut: Micros;
 }
 
+/** How an overlay comes in or goes out. `pop` grows from small, `slide` rises from below. */
+export type OverlayAnimKind = 'none' | 'fade' | 'pop' | 'slide';
+
+export interface OverlayAnim {
+  kind: OverlayAnimKind;
+  duration: Micros;
+}
+
+/** The bundled fonts (self-hosted, OFL), by role; the renderer maps them to font families. */
+export type OverlayFont = 'sans' | 'condensed' | 'serif' | 'hand' | 'heavy';
+
+/** Plain text, an outline around the letters, a soft shadow, or a box behind each line. */
+export type TextStyle = 'plain' | 'outline' | 'shadow' | 'box';
+
+export type TextAlign = 'left' | 'center' | 'right';
+
+interface OverlayBase {
+  /** Unique within the project (a split makes a second overlay). */
+  id: string;
+  /** Timeline time it shows from and until: [start, end). It doesn't move with the clips. */
+  start: Micros;
+  end: Micros;
+  /** Its centre, 0..1 of the canvas's width and height. */
+  x: number;
+  y: number;
+  /** Fraction of the canvas's short edge: the font size of a text, the width of an image. */
+  size: number;
+  /** Degrees, clockwise, -180..180. */
+  rotate: number;
+  /** 0..1. */
+  opacity: number;
+  in: OverlayAnim;
+  out: OverlayAnim;
+}
+
+export interface TextOverlay extends OverlayBase {
+  kind: 'text';
+  /** Lines are split at newlines only. */
+  text: string;
+  font: OverlayFont;
+  /** `#rrggbb`. */
+  color: string;
+  style: TextStyle;
+  /** The box's colour for `box`, the outline's for `outline` (`#rrggbb`). */
+  accent: string;
+  align: TextAlign;
+}
+
+export interface ImageOverlay extends OverlayBase {
+  kind: 'image';
+  /** An Immich photo; drawn from its original (thumbnails lose transparency). */
+  assetId: string;
+  /** Its size in pixels (upright), for its shape before it loads. */
+  width: number;
+  height: number;
+}
+
+/** Text or a picture over the video, drawn after the clips (not colour-graded). */
+export type Overlay = TextOverlay | ImageOverlay;
+
 export interface Project {
   version: typeof PROJECT_VERSION;
   /** The asset the project was started from and is stored on. */
@@ -129,4 +189,6 @@ export interface Project {
   clips: Clip[];
   /** Music and other sounds on their own lanes; empty: only the clips' own sound. */
   soundtracks: Soundtrack[];
+  /** Text and pictures over the video; drawn in this order (the last on top). */
+  overlays: Overlay[];
 }

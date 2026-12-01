@@ -3,6 +3,7 @@
 // overlap others; the editor shows overlapping ones on separate lanes (soundtrackLanes).
 import { soundtrackLength } from './audio.ts';
 import { DEFAULT_SOUNDTRACK_FADE, MIN_CLIP } from './defaults.ts';
+import { spanLanes } from './lanes.ts';
 import { projectDuration } from './ops.ts';
 import type { Micros, Project, Soundtrack } from './types.ts';
 
@@ -144,35 +145,8 @@ export function soundtrackAt(project: Project, t: Micros): Soundtrack | null {
  * other. A soundtrack keeps its lane from `previous` while that lane is free there, so dragging one
  * doesn't make the others jump; `moving` (the one being dragged) gets its lane last.
  */
-export function soundtrackLanes(soundtracks: readonly Soundtrack[], previous: ReadonlyMap<string, number> = new Map(), moving: string | null = null): Map<string, number> {
-  const lanes: [Micros, Micros][][] = [];
-  const out = new Map<string, number>();
-  const free = (lane: number, a: Micros, b: Micros) => !(lanes[lane] ?? []).some(([s, e]) => a < e && s < b);
-  const order = [...soundtracks].sort((x, y) => Number(x.id === moving) - Number(y.id === moving));
-  // Soundtracks keeping their previous lane first, then the rest from left to right.
-  const keeping = order.filter((s) => s.id !== moving && previous.has(s.id));
-  const placing = order.filter((s) => !keeping.includes(s));
-  const put = (st: Soundtrack, lane: number) => {
-    (lanes[lane] ??= []).push([st.start, st.start + soundtrackLength(st)]);
-    out.set(st.id, lane);
-  };
-  const rest: Soundtrack[] = [];
-  for (const st of keeping) {
-    const lane = previous.get(st.id)!;
-    if (free(lane, st.start, st.start + soundtrackLength(st))) put(st, lane);
-    else rest.push(st);
-  }
-  for (const st of [...rest, ...placing]) {
-    const want = previous.get(st.id) ?? 0;
-    let lane = want;
-    if (!free(lane, st.start, st.start + soundtrackLength(st))) {
-      lane = 0;
-      while (!free(lane, st.start, st.start + soundtrackLength(st))) lane++;
-    }
-    put(st, lane);
-  }
-  return out;
-}
+export const soundtrackLanes = (soundtracks: readonly Soundtrack[], previous?: ReadonlyMap<string, number>, moving: string | null = null): Map<string, number> =>
+  spanLanes(soundtracks.map((st) => ({ id: st.id, start: st.start, end: st.start + soundtrackLength(st) })), previous, moving);
 
 /** `t` moved onto the nearest of `targets` within `tolerance`, or unchanged. */
 export function snapTime(t: Micros, targets: readonly Micros[], tolerance: Micros): Micros {

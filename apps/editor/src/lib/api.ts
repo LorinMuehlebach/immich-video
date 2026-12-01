@@ -5,6 +5,7 @@ import {
   defaults,
   getAssetMetadata,
   searchAssets,
+  AssetTypeEnum,
   updateAssetMetadata,
   type AssetResponseDto,
 } from '@immich/sdk';
@@ -59,14 +60,17 @@ export async function saveProject(project: Project): Promise<void> {
   });
 }
 
-/** Videos and photos taken within `days` of `around`, newest first: what the Add sheet offers. */
-export async function nearbyAssets(around: string, days = 3, size = 200): Promise<AssetInfo[]> {
+/**
+ * Videos and photos taken within `days` of `around` (any date when `days` is 0), newest first:
+ * what the Add sheet offers. `photos`: photos only (for image overlays).
+ */
+export async function nearbyAssets(around: string, days = 3, size = 200, photos = false): Promise<AssetInfo[]> {
   const t = new Date(around).getTime();
   const span = days * 24 * 3600 * 1000;
   const res = await searchAssets({
     metadataSearchDto: {
-      takenAfter: new Date(t - span).toISOString(),
-      takenBefore: new Date(t + span).toISOString(),
+      ...(days > 0 ? { takenAfter: new Date(t - span).toISOString(), takenBefore: new Date(t + span).toISOString() } : {}),
+      ...(photos ? { type: AssetTypeEnum.Image } : {}),
       size,
       withStacked: true,
     },
