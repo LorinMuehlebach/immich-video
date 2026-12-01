@@ -23,6 +23,16 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ### Latest changes
 
+- **Portrait phone videos in Firefox:** Firefox uploads a `<video>` to WebGL as stored, without
+  the file's rotation (while `videoWidth/Height` are upright), so iPhone portrait videos came out
+  sideways and squeezed in the preview whenever Immich served the original (rotation tag kept).
+  `videoRotationIgnored()` (`render/src/video-rotation.ts`) probes this once with an embedded
+  rotated 32×16 VP9 clip; where it is ignored, the player reads each video's rotation with
+  Mediabunny (`@immich-video/media/rotation`) and passes it as `FrameRenderer.draw`'s `turn`,
+  added to the clip's quarter turns in the shader. Checked headless: Firefox (probe true, turn
+  90, upright) and Chromium (probe false); **not yet seen with a real iPhone file in the editor**.
+  Export and the 2D-canvas paths (look thumbnails) were already right.
+
 - **Look thumbnails** in the Looks tab: each look (built-in and custom) drawn on the selected
   clip's frame at the playhead, with the clip's crop and other colour settings (the chosen look
   at its amount, the others at 100 %). When the playhead isn't on the clip, Immich's preview
@@ -138,6 +148,32 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ## Next steps, in order
 
+0. **Overlays (text and images on top of the video, for social media edits)** — in progress.
+   - **Model** (`timeline/src/overlays.ts`): `project.overlays`, each with its own `start`/`end`
+     on the timeline like a soundtrack (doesn't move with the clips), centre `x`/`y` (0..1 of
+     the canvas), `size` (fraction of the canvas's short edge: font size for text, width for
+     an image), `rotate`, `opacity`, an in and an out animation (none, fade, pop, slide up).
+     Text: text, font (one of a few bundled OFL fonts), colour, style (plain, outline, shadow,
+     box), box colour, alignment. Image: an Immich asset (its **original**: thumbnails lose PNG
+     transparency). Array order = drawing order. `overlayStateAt` gives the animated opacity,
+     offset and scale; preview and export both use it.
+   - **Render:** an `OverlayRasterizer` draws each overlay once into a bitmap (2D canvas
+     `fillText`; cached by content), `FrameRenderer.drawOverlay` composites it as a textured
+     quad after the clip layers (not colour-graded). Fonts self-hosted (woff2), awaited before
+     the export together with the images.
+   - **Export:** draw `overlayStateAt` for each frame before grabbing it.
+   - **UI:** a "Text" tab (textarea, font chips, colour swatches, style, alignment, opacity,
+     in/out animation; "Add image" through the Add sheet with photos only); overlay lanes
+     *above* the clips, as the music lanes below (move, trim, split, delete, snapping); a DOM
+     layer on the preview with only the selection box and handles (drag, corner handle or
+     pinch to scale and rotate, snap to the centre lines); a 9:16 safe-zone guide (TikTok /
+     Reels buttons).
+   - **Order:** model → rasteriser + `drawOverlay` (headless check) → export → Text tab →
+     timeline lanes → handles and safe zones.
+   - **Left out:** keyframed motion, auto-captions, sticker library, templates, per-word
+     captions, overlays that stick to a clip.
+   - **Check early:** `OffscreenCanvas` 2D text with loaded fonts in a worker on iOS (for the
+     export worker); cap a large PNG's decoded size at the canvas size.
 1. **Colour:** try the custom looks by hand (import, preview, export, another browser).
    Open points:
    - texture / clarity / dehaze need blurred passes (immich-raw's band split) — left out.

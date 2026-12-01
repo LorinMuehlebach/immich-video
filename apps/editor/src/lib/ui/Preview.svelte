@@ -48,7 +48,7 @@
     let drew = false;
     for (const f of frames) {
       if (f.source) {
-        renderer.draw(f.source, f.width, f.height, f.clip, aspect, time, f.layer);
+        renderer.draw(f.source, f.width, f.height, f.clip, aspect, time, f.layer, f.turn);
         shown[f.layer.slot] = f.clip.id;
         lastSlot = f.layer.slot;
         drew = true;

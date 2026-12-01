@@ -1,6 +1,6 @@
 // Draws one frame of a clip (a video element, image, ImageBitmap or WebCodecs VideoFrame) onto
 // a canvas with the clip's crop, rotation and colour.
-import { effectiveColor, type ColorAdjust, type CubeLut, type Transform } from '@immich-video/timeline';
+import { effectiveColor, type ColorAdjust, type CubeLut, type Rotation, type Transform } from '@immich-video/timeline';
 import { colorUniforms, type ColorUniforms } from './color.ts';
 import { placement, rotatedSize, straightenZoom } from './geometry.ts';
 import { FRAGMENT, VERTEX } from './shaders.ts';
@@ -42,8 +42,8 @@ export class FrameRenderer {
   /** The colour whose uniforms were computed last (the same object while nothing changes). */
   #lastColor: ColorAdjust | null = null;
   #colorU: ColorUniforms | null = null;
-  /** Size of the source in each texture slot, once one was drawn there. */
-  #uploaded: ({ width: number; height: number } | null)[] = [null, null];
+  /** Size (as stored, before `turn`) of the source in each texture slot, once one was drawn there. */
+  #uploaded: ({ width: number; height: number; turn: Rotation } | null)[] = [null, null];
   /**
    * The custom looks (.cube tables) by id. A clip whose LUT isn't here renders without it.
    * Replace the map when the library changes; its textures are made on first use.
@@ -163,15 +163,20 @@ export class FrameRenderer {
    * Draws `source` (srcWidth × srcHeight, upright) with `look`, fitted into the canvas.
    * `canvasAspect` is the project's width/height; the drawing buffer may be smaller (preview).
    * `time` (seconds) moves the film grain from frame to frame. `layer`: see Layer.
+   * `turn`: the source arrives still turned back by this much (clockwise) from upright, and is
+   * turned here; Firefox uploads a video's pixels as stored, without its rotation (see
+   * `videoRotationIgnored`). Sizes stay the upright ones.
    */
-  draw(source: FrameSource, srcWidth: number, srcHeight: number, look: FrameLook, canvasAspect = this.canvas.width / this.canvas.height, time = 0, layer: Layer = {}): void {
+  draw(source: FrameSource, srcWidth: number, srcHeight: number, look: FrameLook, canvasAspect = this.canvas.width / this.canvas.height, time = 0, layer: Layer = {}, turn: Rotation = 0): void {
     const gl = this.gl;
     const slot = layer.slot ?? 0;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.#textures[slot]);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    this.#uploaded[slot] = { width: srcWidth, height: srcHeight };
-    this.#render(srcWidth, srcHeight, look, canvasAspect, time, layer);
+    // The texture's own size: the upright one turned back.
+    const stored = rotatedSize(srcWidth, srcHeight, turn);
+    this.#uploaded[slot] = { ...stored, turn };
+    this.#render(stored.width, stored.height, turn, look, canvasAspect, time, layer);
   }
 
   /**
@@ -186,7 +191,7 @@ export class FrameRenderer {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.#textures[slot]);
-    this.#render(up.width, up.height, look, canvasAspect, time, layer);
+    this.#render(up.width, up.height, up.turn, look, canvasAspect, time, layer);
     return true;
   }
 
@@ -204,9 +209,11 @@ export class FrameRenderer {
     return this.#colorU;
   }
 
-  #render(srcWidth: number, srcHeight: number, look: FrameLook, canvasAspect: number, time: number, layer: Layer): void {
+  /** `srcWidth` × `srcHeight`: the texture as stored; `turn` turns it upright, before the clip's own rotation. */
+  #render(srcWidth: number, srcHeight: number, turn: Rotation, look: FrameLook, canvasAspect: number, time: number, layer: Layer): void {
     const gl = this.gl;
-    const { transform: t } = look;
+    // Quarter turns add up (both about the centre), and the crop is in the finally turned picture.
+    const t = { ...look.transform, rotate: ((look.transform.rotate + turn) % 360) as Rotation };
     gl.useProgram(this.#program);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const c = this.#colorUniforms(look.color);

@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./export": "./src/export.ts",
-    "./decode-test": "./src/decode-test.ts"
+    "./decode-test": "./src/decode-test.ts",
+    "./rotation": "./src/rotation.ts"
   },
   "dependencies": {
     "@immich-video/render": "*",
