@@ -267,7 +267,10 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ## Map
 
-- `README.md`: what it is, and how to install it.
+- `README.md`: what it is, features (linking the user guides), quick install.
+- User guides (like immich-raw's, no screenshots yet): `docs/getting-started.md`, `editing.md`,
+  `colour.md`, `text.md`, `sound.md`, `export.md`, `mobile.md`, `installation.md`. Update them
+  with UI changes.
 - `docs/architecture.md`: packages, project model, preview, export.
 - `docs/roadmap.md`: the checklist.
 - `docs/development.md`: dev server, local stack, headless GPU, debugging exports.
