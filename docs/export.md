@@ -35,6 +35,8 @@ Folded under **Options**; the choices are remembered on this device.
   which is much quicker, above all for 4K or HEVC originals. Turn it off to always read the
   originals.
 
+![The Export sheet with the options open](images/export/export.jpg)
+
 ## Where it goes
 
 - **Save to Immich:** the MP4 is uploaded and gets the anchor's date and place, and goes into its

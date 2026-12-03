@@ -14,6 +14,8 @@ There are two ways in:
   **Make a video** in the bar at the top. The editor opens with all of them on the timeline, in the
   order they were taken.
 
+![The Edit video button in Immich's viewer (outlined in red)](images/getting-started/immich-button.jpg)
+
 The video you start from (for **Make a video**: the earliest one you selected) is the project's
 *anchor*. The project belongs to it: open the anchor with **Edit video** again later and the project
 is still there. If the anchor already has a project, **Make a video** adds the selection to its end.
@@ -29,6 +31,8 @@ The screen has four parts:
   swipe the timeline under it.
 - **The tools,** in tabs: **Clip**, **Crop**, **Colour**, **Audio**, **Text** and **Music**.
 
+![The editor on a laptop: the picture, the transport, the timeline and the Colour tab](images/editor.jpg)
+
 On a phone the picture stays at the top and the timeline and tools scroll under it. On a laptop or
 a tablet held sideways the tools are in a column on the right.
 
@@ -41,6 +45,8 @@ What you can do: [Cutting, crop and format](editing.md), [Colour](colour.md),
 ± 3 days at first, or pick ± 1 day, ± 2 weeks, ± 3 months or **Any date** at the top. Tap
 thumbnails to pick them; the numbers show the order they will go in. **Add** puts them after the
 selected clip.
+
+![The Add sheet with two videos picked](images/getting-started/add-clips.jpg)
 
 ## 3. Save
 

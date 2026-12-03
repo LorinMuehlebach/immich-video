@@ -28,6 +28,8 @@ While the Text tab is open, the selected text or photo has a box with handles:
 
 Each gesture is one undo step.
 
+![The Text tab: the title selected, with its box and handles on the picture and its settings on the right](images/text/text.jpg)
+
 ## On the timeline
 
 Texts and photos have their own lanes above the clips; ones that show at the same time go on

@@ -24,6 +24,8 @@ Nine movie looks, each a ready set of the controls in this tab, not a LUT file:
 **Day for night**, **Noir** and **Vintage**. Each one is shown as a thumbnail on the clip's frame
 at the playhead, with your other settings. **None** takes the look off.
 
+![The Looks section: each look drawn on the clip's frame, Golden hour picked](images/editor.jpg)
+
 **Amount** (0–100 %) sets how strongly the picked look applies. A look works under your own
 settings: the other sections still change the picture on top of it.
 
@@ -54,6 +56,8 @@ Color Grading: a colour for the **Shadows**, **Midtones**, **Highlights**, or th
 (**Global**). For each: **Hue**, **Saturation** and **Luminance**. **Blending** sets how much the
 three ranges overlap, **Balance** moves the line between shadows and highlights. A classic: teal in
 the shadows, orange in the highlights.
+
+![The Grading section](images/colour/grading.jpg)
 
 ## Effects
 

@@ -61,6 +61,8 @@ into the next:
 little shorter. **Apply to all cuts** puts the same transition on every cut; with **Cut** picked
 the button reads **Remove all transitions**.
 
+![The transition menu on a cut: Cut, Dissolve, Black, White and the duration](images/editing/transition.jpg)
+
 ## Crop, rotate and the video format
 
 The **Crop** tab works on the selected clip, except for **Video format**, which is the whole video's.
@@ -80,6 +82,8 @@ The **Crop** tab works on the selected clip, except for **Video format**, which 
 
 A clip whose shape differs from the video's format is shown whole, with black bars. To fill the
 frame instead, crop the clip to the same shape as the format.
+
+![The Crop tab: rotate, flip, straighten, the crop shapes and the video format](images/editing/crop.jpg)
 
 ## Clips whose file is gone
 
