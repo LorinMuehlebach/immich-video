@@ -5,6 +5,8 @@
   // - two fingers pinch to zoom (Ctrl/⌘ + wheel on desktop);
   // - tap a clip to select it; drag the selected clip's handles to trim it;
   // - tap the button on a cut to pick a transition into the next clip;
+  // - above the clips, the texts and photos over the video on their own lanes: tap one to select
+  //   it (the Text tab), drag the selected one to move it, drag its ends to trim it (both snap);
   // - under the clips, each clip's own sound (its volume and fades), then the music lanes: tap a
   //   song to select it, drag the selected one to move it (it snaps to cuts, the playhead and other
   //   songs), drag its ends to trim it;
@@ -15,6 +17,7 @@
     clipSpans,
     cutPoints,
     DEFAULT_FADE,
+    overlayLanes,
     soundtrackEnd,
     soundtrackGainAt,
     soundtrackLanes,
@@ -31,12 +34,24 @@
     type Clip,
     type Edge,
     type Micros,
+    type Overlay,
     type Project,
     type Transition,
     type TransitionKind,
     SECOND,
   } from '@immich-video/timeline';
-  import { mdiAlertOutline, mdiContentCut, mdiGradientHorizontal, mdiMusicNotePlus, mdiPlus, mdiSquare, mdiSquareOutline } from '@mdi/js';
+  import {
+    mdiAlertOutline,
+    mdiContentCut,
+    mdiFormatText,
+    mdiGradientHorizontal,
+    mdiImageOutline,
+    mdiMusicNotePlus,
+    mdiPlus,
+    mdiSquare,
+    mdiSquareOutline,
+    mdiTextBoxPlusOutline,
+  } from '@mdi/js';
   import { thumbnailUrl } from '../api.ts';
   import { PEAKS_PER_SECOND } from '../music.svelte.ts';
   import Icon from './Icon.svelte';
@@ -63,6 +78,11 @@
     onsoundfade,
     onclipfade,
     onaddmusic,
+    selectedOverlayId,
+    onselectoverlay,
+    onoverlaymove,
+    onoverlaytrim,
+    onaddtext,
   }: {
     project: Project;
     time: Micros;
@@ -92,17 +112,25 @@
     onsoundfade: (id: string, which: Fade, length: Micros) => void;
     onclipfade: (id: string, which: Fade, length: Micros) => void;
     onaddmusic: () => void;
+    /** The selected overlay (the clip isn't shown selected then); null when the Text tab isn't open. */
+    selectedOverlayId: string | null;
+    onselectoverlay: (id: string) => void;
+    /** An overlay was dragged to start at `start`. */
+    onoverlaymove: (id: string, start: Micros) => void;
+    /** An overlay's edge was dragged to timeline time `t`. */
+    onoverlaytrim: (id: string, edge: Edge, t: Micros) => void;
+    onaddtext: () => void;
   } = $props();
 
   type Fade = 'fadeIn' | 'fadeOut';
 
   const HEIGHT = 64;
-  const CLIP_TOP = 28;
+  /** The overlay lanes, under the ruler; lane 0 is the lowest, right above the clips. */
+  const OVERLAY_TOP = 24;
+  const OVERLAY_H = 26;
+  const OVERLAY_GAP = 3;
   /** The clips' own sound, under them. */
-  const SOUND_TOP = CLIP_TOP + HEIGHT + 4;
   const SOUND_H = 24;
-  /** The music lanes, under that. */
-  const MUSIC_TOP = SOUND_TOP + SOUND_H + 6;
   const LANE_H = 36;
   const LANE_GAP = 4;
   /** Pixels within which a dragged song snaps. */
@@ -130,6 +158,22 @@
     return l;
   });
   const laneCount = $derived(project.soundtracks.length ? Math.max(...lanes.values()) + 1 : 1);
+
+  // Lanes for the overlays, the same way.
+  let overlayLaneMemory = new Map<string, number>();
+  let movingOverlay: string | null = null;
+  const overlayLaneOf = $derived.by(() => {
+    const l = overlayLanes(project.overlays, overlayLaneMemory, movingOverlay);
+    overlayLaneMemory = l;
+    return l;
+  });
+  const overlayLaneCount = $derived(project.overlays.length ? Math.max(...overlayLaneOf.values()) + 1 : 1);
+  const overlayTop = (lane: number) => OVERLAY_TOP + (overlayLaneCount - 1 - lane) * (OVERLAY_H + OVERLAY_GAP);
+
+  const CLIP_TOP = $derived(OVERLAY_TOP + overlayLaneCount * (OVERLAY_H + OVERLAY_GAP) + 2);
+  const SOUND_TOP = $derived(CLIP_TOP + HEIGHT + 4);
+  /** The music lanes, under that. */
+  const MUSIC_TOP = $derived(SOUND_TOP + SOUND_H + 6);
   const trackHeight = $derived(MUSIC_TOP + laneCount * (LANE_H + LANE_GAP) + 4);
 
   $effect(() => {
@@ -300,9 +344,11 @@
 
   // --- songs: move, trim, fades ---
 
+  /** What a move or trim drags: a song or an overlay. */
+  type Span = 'sound' | 'overlay';
   type SoundDrag =
-    | { kind: 'move'; id: string; startX: number; from: Micros; pointerId: number }
-    | { kind: 'trim'; id: string; edge: Edge; startX: number; from: Micros; pointerId: number }
+    | { kind: 'move'; what: Span; id: string; startX: number; from: Micros; pointerId: number }
+    | { kind: 'trim'; what: Span; id: string; edge: Edge; startX: number; from: Micros; pointerId: number }
     | { kind: 'fade'; target: 'sound' | 'clip'; id: string; which: Fade; startX: number; from: Micros; pointerId: number; moved: boolean };
   let soundDrag = $state<SoundDrag | null>(null);
   /** For double-taps on a fade knob: which knob, when. */
@@ -318,12 +364,31 @@
     if (st.id !== selectedSoundId) return; // a tap selects it; swipes scrub as everywhere
     capture(e);
     movingSound = st.id;
-    soundDrag = { kind: 'move', id: st.id, startX: e.clientX, from: st.start, pointerId: e.pointerId };
+    soundDrag = { kind: 'move', what: 'sound', id: st.id, startX: e.clientX, from: st.start, pointerId: e.pointerId };
   }
 
   function onSoundEdgeDown(e: PointerEvent, st: Soundtrack, edge: Edge) {
     capture(e);
-    soundDrag = { kind: 'trim', id: st.id, edge, startX: e.clientX, from: edge === 'start' ? st.start : st.start + soundtrackLength(st), pointerId: e.pointerId };
+    soundDrag = { kind: 'trim', what: 'sound', id: st.id, edge, startX: e.clientX, from: edge === 'start' ? st.start : st.start + soundtrackLength(st), pointerId: e.pointerId };
+  }
+
+  function onOverlayDown(e: PointerEvent, o: Overlay) {
+    if (o.id !== selectedOverlayId) return; // a tap selects it; swipes scrub as everywhere
+    capture(e);
+    movingOverlay = o.id;
+    soundDrag = { kind: 'move', what: 'overlay', id: o.id, startX: e.clientX, from: o.start, pointerId: e.pointerId };
+  }
+
+  function onOverlayEdgeDown(e: PointerEvent, o: Overlay, edge: Edge) {
+    capture(e);
+    soundDrag = { kind: 'trim', what: 'overlay', id: o.id, edge, startX: e.clientX, from: edge === 'start' ? o.start : o.end, pointerId: e.pointerId };
+  }
+
+  /** Where a song or an overlay is drawn on the timeline. */
+  function spanOf(what: Span, id: string): { start: Micros; end: Micros } | null {
+    if (what === 'overlay') return project.overlays.find((o) => o.id === id) ?? null;
+    const st = project.soundtracks.find((s) => s.id === id);
+    return st ? { start: st.start, end: st.start + soundtrackLength(st) } : null;
   }
 
   function onKnobDown(e: PointerEvent, target: 'sound' | 'clip', id: string, which: Fade, length: Micros) {
@@ -331,10 +396,11 @@
     soundDrag = { kind: 'fade', target, id, which, startX: e.clientX, from: length, pointerId: e.pointerId, moved: false };
   }
 
-  /** Where a dragged song may snap: cuts, the playhead, the other songs' ends. */
+  /** Where a dragged song or overlay may snap: cuts, the playhead, the other songs' and overlays' ends. */
   function snapTargets(except: string): Micros[] {
     const out = [...cutPoints(project), time];
     for (const st of project.soundtracks) if (st.id !== except) out.push(st.start, st.start + soundtrackLength(st));
+    for (const o of project.overlays) if (o.id !== except) out.push(o.start, o.end);
     return out;
   }
 
@@ -344,18 +410,18 @@
     const dt = (e.clientX - d.startX) / px;
     const tolerance = SNAP_PX / px;
     if (d.kind === 'move') {
-      const st = project.soundtracks.find((s) => s.id === d.id);
-      if (!st) return;
-      const len = soundtrackLength(st);
+      const span = spanOf(d.what, d.id);
+      if (!span) return;
+      const len = span.end - span.start;
       const targets = snapTargets(d.id);
       const start = d.from + dt;
       // Snap whichever end is closer to a target.
       const byStart = snapTime(start, targets, tolerance);
       const byEnd = snapTime(start + len, targets, tolerance) - len;
       const next = Math.abs(byStart - start) <= Math.abs(byEnd - start) && byStart !== start ? byStart : byEnd !== start ? byEnd : start;
-      onsoundmove(d.id, next);
+      (d.what === 'sound' ? onsoundmove : onoverlaymove)(d.id, next);
     } else if (d.kind === 'trim') {
-      onsoundtrim(d.id, d.edge, snapTime(d.from + dt, snapTargets(d.id), tolerance));
+      (d.what === 'sound' ? onsoundtrim : onoverlaytrim)(d.id, d.edge, snapTime(d.from + dt, snapTargets(d.id), tolerance));
     } else {
       if (!d.moved && Math.abs(e.clientX - d.startX) < 4) return;
       d.moved = true;
@@ -371,6 +437,7 @@
     if (!d || e.pointerId !== d.pointerId) return;
     soundDrag = null;
     movingSound = null;
+    movingOverlay = null;
     if (d.kind !== 'fade' || d.moved) return;
     // A double-tap on a knob switches its fade off, or on at DEFAULT_FADE.
     const key = `${d.target}:${d.id}:${d.which}`;
@@ -491,7 +558,7 @@
   onkeydown={(e) => e.key === 'Escape' && (menu = null)}
 />
 
-<div class="timeline" bind:clientWidth={viewW} bind:this={root}>
+<div class="timeline" bind:clientWidth={viewW} bind:this={root} style:--sound-top="{SOUND_TOP}px">
   <div
     class="scroller"
     class:playing
@@ -516,14 +583,75 @@
           <span class="tick" style:left="{pad + tick.left}px">{tick.label}</span>
         {/each}
       </div>
+      <!-- Texts and photos over the video: their own lanes above the clips, placed freely. -->
+      {#if !project.overlays.length}
+        <button class="add-lane" style:left="{pad + Math.min(time, duration) * px}px" style:top="{overlayTop(0) + OVERLAY_H / 2}px" onpointerdown={(e) => e.stopPropagation()} onclick={onaddtext}>
+          <Icon path={mdiTextBoxPlusOutline} size={16} /><span>Add text</span>
+        </button>
+      {/if}
+      {#each project.overlays as o (o.id)}
+        {@const selected = o.id === selectedOverlayId}
+        {@const shown = Math.max(0, Math.min(o.end, duration) - o.start)}
+        <div
+          class="overlay"
+          class:selected
+          class:image={o.kind === 'image'}
+          class:moving={soundDrag?.kind === 'move' && soundDrag.id === o.id}
+          style:left="{pad + o.start * px}px"
+          style:width="{Math.max(2, (o.end - o.start) * px)}px"
+          style:top="{overlayTop(overlayLaneOf.get(o.id) ?? 0)}px"
+          style:height="{OVERLAY_H}px"
+          style:background-image={o.kind === 'image' ? `url(${thumbnailUrl(o.assetId)})` : undefined}
+          role="button"
+          tabindex="0"
+          aria-label={o.kind === 'text' ? `Text: ${o.text}` : 'Photo over the video'}
+          onclick={() => onselectoverlay(o.id)}
+          onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && onselectoverlay(o.id)}
+          onpointerdown={(e) => onOverlayDown(e, o)}
+          onpointermove={onDragMove}
+          onpointerup={onDragUp}
+          onpointercancel={onDragUp}
+        >
+          {#if o.in.kind !== 'none' && o.in.duration > 0}
+            <div class="ramp in" style:width="{Math.min(o.in.duration, o.end - o.start) * px}px"></div>
+          {/if}
+          {#if o.out.kind !== 'none' && o.out.duration > 0}
+            <div class="ramp out" style:width="{Math.min(o.out.duration, o.end - o.start) * px}px"></div>
+          {/if}
+          {#if shown < o.end - o.start}
+            <div class="past" style:left="{shown * px}px"></div>
+          {/if}
+          <span class="overlay-name">
+            <Icon path={o.kind === 'text' ? mdiFormatText : mdiImageOutline} size={12} />
+            {#if o.kind === 'text'}{o.text.split('\n')[0]}{/if}
+          </span>
+          {#if selected}
+            {#each ['start', 'end'] as const as edge (edge)}
+              <div
+                class="handle small {edge}"
+                role="slider"
+                tabindex="-1"
+                aria-label={edge === 'start' ? 'Trim text start' : 'Trim text end'}
+                aria-valuenow={edge === 'start' ? o.start : o.end}
+                onpointerdown={(e) => onOverlayEdgeDown(e, o, edge)}
+                onpointermove={onDragMove}
+                onpointerup={onDragUp}
+                onpointercancel={onDragUp}
+              ></div>
+            {/each}
+          {/if}
+        </div>
+      {/each}
+
       {#each project.clips as clip, i (clip.id)}
-        {@const selected = clip.id === selectedId && !selectedSoundId}
+        {@const selected = clip.id === selectedId && !selectedSoundId && !selectedOverlayId}
         <div
           class="clip"
           class:selected
           class:image={clip.kind === 'image'}
           style:left="{pad + spans[i]!.from * px}px"
           style:width="{Math.max(2, (spans[i]!.to - spans[i]!.from) * px)}px"
+          style:top="{CLIP_TOP}px"
           style:height="{HEIGHT}px"
           style:background-image="url({thumbnailUrl(clip.assetId)})"
           role="button"
@@ -567,7 +695,7 @@
         {@const shift = clip.id === selectedId ? 22 : project.clips[i + 1]!.id === selectedId ? -22 : 0}
         {@const overlap = overlapAfter(project, i)}
         {#if overlap > 0}
-          <div class="overlap" style:left="{pad + (cut - overlap / 2) * px}px" style:width="{overlap * px}px" style:height="{HEIGHT}px" aria-hidden="true"></div>
+          <div class="overlap" style:left="{pad + (cut - overlap / 2) * px}px" style:width="{overlap * px}px" style:top="{CLIP_TOP}px" style:height="{HEIGHT}px" aria-hidden="true"></div>
         {/if}
         <button
           class="junction"
@@ -595,7 +723,7 @@
         {@const span = spans[i]!}
         {@const w = Math.max(2, (span.to - span.from) * px)}
         {#if clip.kind === 'video'}
-          {@const selected = clip.id === selectedId && !selectedSoundId}
+          {@const selected = clip.id === selectedId && !selectedSoundId && !selectedOverlayId}
           <div
             class="clip-sound"
             class:selected
@@ -646,7 +774,7 @@
 
       <!-- Music: its own lanes, placed freely. -->
       {#if !project.soundtracks.length}
-        <button class="add-music" style:left="{pad + Math.min(time, duration) * px}px" style:top="{MUSIC_TOP + LANE_H / 2}px" onpointerdown={(e) => e.stopPropagation()} onclick={onaddmusic}>
+        <button class="add-lane" style:left="{pad + Math.min(time, duration) * px}px" style:top="{MUSIC_TOP + LANE_H / 2}px" onpointerdown={(e) => e.stopPropagation()} onclick={onaddmusic}>
           <Icon path={mdiMusicNotePlus} size={18} /><span>Add music</span>
         </button>
       {/if}
@@ -800,7 +928,6 @@
   }
   .clip {
     position: absolute;
-    top: 28px; /* CLIP_TOP */
     border-radius: 6px;
     background-color: #2d2d2d;
     background-size: auto 100%;
@@ -857,7 +984,6 @@
   }
   .overlap {
     position: absolute;
-    top: 28px;
     margin: 0;
     background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0 4px, rgba(0, 0, 0, 0.25) 4px 8px);
     border-radius: 3px;
@@ -913,7 +1039,7 @@
   @media not ((min-width: 900px) and (orientation: landscape)) {
     .transition-menu {
       bottom: auto;
-      top: 96px; /* SOUND_TOP: under the clips */
+      top: var(--sound-top); /* under the clips */
     }
   }
   .kinds {
@@ -1093,7 +1219,65 @@
     background: #000c;
     pointer-events: none;
   }
-  .add-music {
+  .overlay {
+    position: absolute;
+    box-sizing: border-box;
+    border-radius: 5px;
+    background-color: #3b3016;
+    background-size: auto 100%;
+    background-repeat: repeat-x;
+    box-shadow: inset 0 0 0 1px rgba(255, 210, 120, 0.25);
+  }
+  .overlay.image {
+    background-color: #2d2d2d;
+  }
+  .overlay.selected {
+    box-shadow:
+      inset 0 0 0 2px var(--accent),
+      0 0 0 1px #000;
+    z-index: 1;
+    touch-action: none;
+    cursor: move;
+  }
+  .overlay.moving {
+    opacity: 0.85;
+    z-index: 4;
+  }
+  /* The in and out animations: a lighter wedge at each end. */
+  .ramp {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    pointer-events: none;
+  }
+  .ramp.in {
+    left: 0;
+    background: linear-gradient(to right, rgba(255, 255, 255, 0.28), transparent);
+    border-radius: 5px 0 0 5px;
+  }
+  .ramp.out {
+    right: 0;
+    background: linear-gradient(to left, rgba(255, 255, 255, 0.28), transparent);
+    border-radius: 0 5px 5px 0;
+  }
+  .overlay-name {
+    position: absolute;
+    inset: 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    color: #ffe2a8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 2px #000;
+    pointer-events: none;
+  }
+  .overlay.image .overlay-name {
+    color: #fff;
+  }
+  .add-lane {
     position: absolute;
     transform: translate(-50%, -50%);
     min-height: 32px;

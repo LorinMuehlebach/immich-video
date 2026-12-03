@@ -17,6 +17,7 @@
     selectedOverlayId = null,
     onselectoverlay = () => {},
     onchange = () => {},
+    guides = false,
   }: {
     player: Player;
     project: Project;
@@ -25,6 +26,8 @@
     onselectoverlay?: (id: string) => void;
     /** An overlay moved, scaled or turned on the picture. */
     onchange?: (next: Project, key: string) => void;
+    /** Show the safe-zone guide on tall videos. */
+    guides?: boolean;
   } = $props();
 
   let canvas: HTMLCanvasElement;
@@ -143,6 +146,7 @@
       {onchange}
       ontap={() => player.toggle()}
       onstart={() => player.pause()}
+      {guides}
     />
   </div>
   {#if error}<p class="error">Preview unavailable: {error}</p>{/if}

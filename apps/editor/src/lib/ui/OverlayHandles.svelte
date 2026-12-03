@@ -10,7 +10,7 @@
   //    is the real rendering (updated as you type) with the field's caret and selection on top.
   // The overlays themselves are drawn by the renderer; this layer only draws the box. Each gesture
   // is one undo step (its own history key).
-  import { angleOf, boxContains, overlayFontCss, snapAngle, snapTo, TEXT_LINE, TEXT_PAD, type OverlayBox, type OverlayRasterizer } from '@immich-video/render';
+  import { angleOf, boxContains, overlayFontCss, safeZone, snapAngle, snapTo, TEXT_LINE, TEXT_PAD, type OverlayBox, type OverlayRasterizer } from '@immich-video/render';
   import { flushSync } from 'svelte';
   import { overlayStateAt, updateOverlay, type Micros, type Overlay, type OverlayChange, type Project } from '@immich-video/timeline';
   import { mdiRotateRight } from '@mdi/js';
@@ -30,6 +30,7 @@
     onchange,
     ontap,
     onstart,
+    guides: showGuides = false,
   }: {
     project: Project;
     time: Micros;
@@ -49,7 +50,11 @@
     ontap: () => void;
     /** A gesture on an overlay starts (to pause playback). */
     onstart: () => void;
+    /** Show where social apps put their buttons on a tall video (the Text tab is open). */
+    guides?: boolean;
   } = $props();
+
+  const safe = $derived(showGuides ? safeZone(bufferWidth, bufferHeight) : null);
 
   type Point = { x: number; y: number };
   const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -251,6 +256,13 @@
 </script>
 
 <div class="layer" bind:this={layer} role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
+  {#if safe}
+    <!-- Outside the dashed frame, TikTok / Reels / Shorts put their buttons and captions. -->
+    <div class="safe" aria-hidden="true">
+      <div class="safe-box" style:inset="{safe.top * 100}% {safe.right * 100}% {safe.bottom * 100}% {safe.left * 100}%"></div>
+      <span class="safe-note" style:height="{safe.bottom * 100}%">TikTok / Reels buttons</span>
+    </div>
+  {/if}
   {#if guides.v}<div class="guide v"></div>{/if}
   {#if guides.h}<div class="guide h"></div>{/if}
   {#if box}
@@ -407,6 +419,29 @@
   textarea::selection {
     background: #4f8cff66;
     color: transparent;
+  }
+  .safe {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .safe-box {
+    position: absolute;
+    border: 1px dashed rgba(255, 255, 255, 0.55);
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.22);
+  }
+  .safe-note {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.6);
+    text-shadow: 0 1px 2px #000;
   }
   .guide {
     position: absolute;

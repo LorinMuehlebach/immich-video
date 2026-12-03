@@ -61,7 +61,8 @@ What to check:
 - [x] Background music track (a file from the device)
 - [x] Several soundtracks on music lanes: move, trim, split, fade knobs; clip sound lane with fade knobs
 - [ ] Waveforms of the clips' own sound (needs their audio decoded)
-- [ ] Titles
+- [x] Titles: text and photo overlays (Text tab, handles on the picture, lanes on the timeline,
+      9:16 safe-zone guide)
 - [x] Speed changes
 - [x] Colour like immich-raw: Basic, Tone Curve, Color Mixer, Color Grading, Effects, movie looks
 - [x] Import .cube LUTs as custom looks (kept in the browser, named by the table's SHA-256)

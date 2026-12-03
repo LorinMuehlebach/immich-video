@@ -28,6 +28,17 @@ While the Text tab is open, the selected text or photo has a box with handles:
 
 Each gesture is one undo step.
 
+## On the timeline
+
+Texts and photos have their own lanes above the clips; ones that show at the same time go on
+separate lanes. A text's bar shows its first line, a photo's bar its thumbnail. The lighter ends
+are the in and out animations. When there are none yet, **Add text** on the empty lane adds one.
+
+- **Tap** a bar to select it (this opens the Text tab).
+- **Drag** the selected bar to move it in time, and **drag its ends** to make it start or end
+  earlier or later. Both snap to cuts, the playhead, and the ends of songs and other texts.
+- **Split:** put the playhead inside the selected one and press the scissors (or `S`).
+
 ## Text settings
 
 - The **text field:** what it says. New lines make new lines.

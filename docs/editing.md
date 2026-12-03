@@ -11,6 +11,7 @@ under it.
 - **Step one frame:** the ⏮ and ⏭ buttons next to play, or ← and → (also `,` and `.`).
 
 From top to bottom the timeline shows:
+- **the text lanes,** with the texts and photos over the video ([Text and photos](text.md));
 - **the clips,** each with a thumbnail;
 - **each clip's own sound,** drawn as its level, with its fades ([Sound and music](sound.md));
 - **the music lanes,** with the songs you added.
@@ -21,7 +22,7 @@ From top to bottom the timeline shows:
 Audio) work on it.
 
 - **Split:** put the playhead where the cut should be and press the scissors (or `S`). When a song
-  is selected, the scissors split the song instead.
+  is selected, the scissors split the song instead; on the Text tab, the selected text or photo.
 - **Trim:** drag the handles at the ends of the selected clip. The picture shows the frame at the
   edge you are dragging. Trims land on whole frames.
 - **Reorder:** the ◀ and ▶ arrows in the **Clip** tab move the selected clip one place.

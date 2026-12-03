@@ -56,6 +56,20 @@ Mesa installed):
   --enable-features=Vulkan` (RADV); add `--ignore-gpu-blocklist`;
 - without those flags it falls back to SwiftShader. `?probe` then shows "Hardware accelerated ✗".
 
+### Setting up the browser (after a container rebuild)
+
+No Playwright here: use `playwright-core` from `/projects/immich-plugins` (`createRequire` on its
+`package.json`). Its headless shell and the system libraries it needs:
+
+```sh
+(cd /projects/immich-plugins && node node_modules/playwright-core/cli.js install chromium-headless-shell)
+sudo apt-get install -y libatk1.0-0t64 libatk-bridge2.0-0t64 libdbus-1-3 libxcomposite1 \
+  libxdamage1 libxfixes3 libxrandr2 libasound2t64 libatspi2.0-0t64
+```
+
+Log in with `POST http://localhost:8089/api/auth/login` and add its `accessToken` as the
+`immich_access_token` cookie for `localhost` (it works on the dev server's port too).
+
 ## Debugging an export (hardware codecs)
 
 - The export logs every codec decision to the browser console under `[immich-video export]`:

@@ -3,14 +3,14 @@
 Handoff notes for picking the work up in a new session. Trim this file once the open points
 below are done.
 
-## Where things stand (2026-11-30)
+## Where things stand (2026-12-03)
 
 Committed on `main` and pushed to the private GitHub repo `LorinMuehlebach/immich-video` (`origin`, over HTTPS:
 push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh auth setup-git` once).
 
 | | Status |
 |---|---|
-| `npm test` (174 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
+| `npm test` (185 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
 | Editor against a real Immich | works against the local Docker stack (by hand in Chromium/Firefox, and headless Chromium on the GPU) |
 | Export (MP4 to Immich or download) | works in Chromium and Firefox (non-Snap); checked with ffprobe: frames, speeds, photos, fades, soundtrack, 2-minute 4K → 1080p |
 | Colour (immich-raw-style panels, movie looks) | works, tried by hand in the editor |
@@ -123,8 +123,10 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
   - 4K30 portrait (90° rotation flag) `2019e6ad-15c2-4b6a-bb10-5be1c8c8ad23`
 - **Test sticker** (512 px PNG, semi-transparent yellow disc with a white ring; the only photo in
   the local Immich, for image overlays): `451a5b36-2557-4b87-99af-3c3b8528c06f`
-- **Headless browser tests:** see `docs/development.md` (GPU flags, Firefox notes). The
-  session's Playwright scripts lived in the scratchpad and are gone; they mocked `/api/**` with
+- **Headless browser tests:** see `docs/development.md` (GPU flags, Firefox notes, setting up
+  the browser after a container rebuild). The session's Playwright scripts lived in the
+  scratchpad and are gone; they log in with `POST /api/auth/login` and set the
+  `immich_access_token` cookie for `localhost`. Older ones they mocked `/api/**` with
   `page.route` (Range requests needed for seeking) and read results with ffprobe.
 
 ## Decisions already made (don't reopen)
@@ -222,8 +224,24 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
      default "Text" is selected to be replaced; Escape, blur or a tap outside ends it (that tap
      doesn't play). Checked headless (mouse double-click, CDP touch double tap, selection lines
      up with the drawn lines); **not on iOS / Android yet** (keyboard, caret).
-   - **Next:** overlay lanes in the timeline (step 5), the safe-zone guide. Maybe: give new
-     photos a free spot too; overlays that reach the end follow the project when it grows.
+   - **Done: overlay lanes in the timeline** (`Timeline.svelte`): lanes above the clips
+     (`overlayLanes`, lane 0 lowest; the clips move down as lanes are added). A text's bar shows
+     its first line, a photo's its thumbnail; lighter ends for the in/out animations, dark past
+     the project's end. Tap selects (Text tab; the clip and song are then not shown selected);
+     drag the selected one to move, its ends to trim; both snap to cuts, the playhead, songs and
+     other overlays (songs now snap to overlays too). Scissors split the selected overlay on the
+     Text tab. "Add text" on the empty lane. Tapping a clip leaves the Text tab. Selecting the
+     already selected overlay doesn't seek (the click that ends a drag). Keys `omove:<id>`,
+     `otrim:<id>:<edge>`: one undo step per drag.
+   - **Done: safe-zone guide** (`safeZone`, `SOCIAL_SAFE_ZONE` in `render/src/overlay-geometry.ts`,
+     tested): on the Text tab, canvases narrower than 0.7 of their height get a dashed frame with
+     the outside dimmed and "TikTok / Reels buttons" in the bottom band (insets top 11 %, right
+     13 %, bottom 22 %, left 6 %: a rough union of the apps' guides).
+   - Both checked headless in Chromium against the local stack (desktop and phone width with
+     touch: select, trim, move, undo, split, add on the empty lane; no console errors);
+     **not by hand or on a real phone yet**.
+   - **Next (maybe):** give new photos a free spot too; overlays that reach the end follow the
+     project when it grows; a way to turn the safe-zone guide off.
    - **Left out:** keyframed motion, auto-captions, sticker library, templates, per-word
      captions, overlays that stick to a clip.
    - **Check early:** `OffscreenCanvas` 2D text with loaded fonts in a worker on iOS (for the

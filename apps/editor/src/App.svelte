@@ -14,6 +14,9 @@
     addImageOverlay,
     addTextOverlay,
     overlayStateAt,
+    moveOverlay,
+    splitOverlay,
+    trimOverlay,
     moveSoundtrack,
     removeSoundtrack,
     removeOverlay,
@@ -151,10 +154,15 @@
 
   /** Selects an overlay; when it isn't showing at the playhead, goes to where it is fully in. */
   function selectOverlay(id: string | null) {
+    // Already selected (e.g. the click that ends a drag on the timeline): leave the playhead.
+    const again = id !== null && id === selectedOverlayId && tab === 'text';
     selectedOverlayId = id;
-    if (id) tab = 'text';
+    if (id) {
+      tab = 'text';
+      selectedSoundId = null;
+    }
     const o = project?.overlays.find((x) => x.id === id);
-    if (!o || !player) return;
+    if (!o || !player || again) return;
     const state = overlayStateAt(o, player.time);
     if (!state || state.opacity < o.opacity) {
       player.pause();
@@ -216,9 +224,14 @@
     history?.commit(next, key ?? null);
   }
 
-  /** Splits the selected soundtrack at the playhead, or else the clip there. */
+  /** Splits the selected overlay (on the Text tab) or soundtrack at the playhead, or else the clip there. */
   function split() {
     if (!project || !player) return;
+    const o = tab === 'text' && selectedOverlayId ? project.overlays.find((x) => x.id === selectedOverlayId) : null;
+    if (o && player.time > o.start && player.time < o.end) {
+      commit(splitOverlay(project, o.id, player.time, newId()));
+      return;
+    }
     const st = selectedSoundId ? project.soundtracks.find((s) => s.id === selectedSoundId) : null;
     if (st && soundtrackAt({ ...project, soundtracks: [st] }, player.time)) commit(splitSoundtrack(project, st.id, player.time, newId()));
     else commit(splitAt(project, player.time, newId));
@@ -354,6 +367,7 @@
         selectedOverlayId={tab === 'text' ? selectedOverlayId : null}
         onselectoverlay={selectOverlay}
         onchange={(next, key) => commit(next, key)}
+        guides={tab === 'text'}
       />
 
       <div class="transport">
@@ -384,7 +398,7 @@
           onselect={(id) => {
             selectedId = id;
             selectedSoundId = null;
-            if (tab === 'music') tab = 'clip';
+            if (tab === 'music' || tab === 'text') tab = 'clip';
           }}
           {selectedSoundId}
           peaks={music?.peaks ?? {}}
@@ -401,6 +415,11 @@
           onclipfade={(id, which, length) =>
             project && commit(updateClip(project, id, (c) => ({ ...c, audio: { ...c.audio, [which]: length } })), `${which.toLowerCase()}:${id}`)}
           onaddmusic={() => chooseMusic({ kind: 'add' })}
+          selectedOverlayId={tab === 'text' ? selectedOverlayId : null}
+          onselectoverlay={selectOverlay}
+          onoverlaymove={(id, start) => project && commit(moveOverlay(project, id, start), `omove:${id}`)}
+          onoverlaytrim={(id, edge, t) => project && commit(trimOverlay(project, id, edge, t), `otrim:${id}:${edge}`)}
+          onaddtext={addText}
           ontrim={trim}
           ontrimend={() => {}}
           ontransition={(id, t, key) => project && commit(setTransition(project, id, t), key)}
