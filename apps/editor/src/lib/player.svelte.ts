@@ -21,8 +21,8 @@ import {
   sourceAt,
   transitionAt,
   transitionLayers,
-  type Clip, type Location, type Micros, type Project, type Soundtrack, SECOND } from '@immich-video/timeline';
-import type { Layer } from '@immich-video/render';
+  type Clip, type Location, type Micros, type Project, type Rotation, type Soundtrack, SECOND } from '@immich-video/timeline';
+import { videoRotationIgnored, type Layer } from '@immich-video/render';
 import { playbackUrl, thumbnailUrl } from './api.ts';
 
 export interface PlayerElements {
@@ -46,6 +46,12 @@ export interface Frame {
   height: number;
   clip: Clip;
   layer: Layer & { slot: 0 | 1 };
+  /**
+   * For WebGL: how far the source still has to be turned (clockwise) to be upright, when the
+   * browser uploads video pixels as stored (Firefox); `FrameRenderer.draw`'s `turn`. 2D canvas
+   * drawing turns them itself.
+   */
+  turn: Rotation;
 }
 
 const END_SLACK: Micros = 20_000;
@@ -76,9 +82,34 @@ export class Player {
   #musicUrl: (st: Soundtrack) => string | null = () => null;
   /** Per soundtrack id. */
   #voices = new Map<string, MusicVoice>();
+  /** WebGL gets videos without their rotation (Firefox); null until the probe answered. */
+  #rotationIgnored: boolean | null = null;
+  /** Each video's rotation by asset, read only when WebGL ignores it; null while reading. */
+  #turns = new Map<string, Rotation | null>();
 
   constructor(project: () => Project) {
     this.#project = project;
+    void videoRotationIgnored().then((ignored) => {
+      this.#rotationIgnored = ignored;
+      this.tick++;
+    });
+  }
+
+  /** The turn WebGL still needs for `assetId`'s video (see Frame.turn); null while not known yet. */
+  #turnOf(assetId: string): Rotation | null {
+    if (this.#rotationIgnored === null) return null;
+    if (!this.#rotationIgnored) return 0;
+    if (!this.#turns.has(assetId)) {
+      this.#turns.set(assetId, null);
+      void import('@immich-video/media/rotation')
+        .then(({ videoRotation }) => videoRotation(playbackUrl(assetId)))
+        .catch(() => 0 as const)
+        .then((r) => {
+          this.#turns.set(assetId, r);
+          this.tick++;
+        });
+    }
+    return this.#turns.get(assetId) ?? null;
   }
 
   get duration(): Micros {
@@ -141,11 +172,13 @@ export class Player {
       if (loc.clip.kind === 'image') {
         const img = els.images[slot];
         const ok = img.complete && img.naturalWidth > 0 && img.getAttribute('src') === thumbnailUrl(loc.clip.assetId, 'preview');
-        out.push({ source: ok ? img : null, width: img.naturalWidth, height: img.naturalHeight, clip: loc.clip, layer });
+        out.push({ source: ok ? img : null, width: img.naturalWidth, height: img.naturalHeight, clip: loc.clip, layer, turn: 0 });
       } else {
         const v = els.videos[slot];
-        const ok = v.readyState >= 2 && v.videoWidth > 0 && !v.seeking;
-        out.push({ source: ok ? v : null, width: v.videoWidth, height: v.videoHeight, clip: loc.clip, layer });
+        // Until the turn is known, no frame: drawn without it, a portrait video would be squeezed.
+        const turn = this.#turnOf(loc.clip.assetId);
+        const ok = turn !== null && v.readyState >= 2 && v.videoWidth > 0 && !v.seeking;
+        out.push({ source: ok ? v : null, width: v.videoWidth, height: v.videoHeight, clip: loc.clip, layer, turn: turn ?? 0 });
       }
     });
     return out;

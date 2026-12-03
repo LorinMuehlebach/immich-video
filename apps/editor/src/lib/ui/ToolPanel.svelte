@@ -1,9 +1,10 @@
 <script lang="ts" module>
-  export type Tab = 'clip' | 'crop' | 'color' | 'audio' | 'music';
+  export type Tab = 'clip' | 'crop' | 'color' | 'audio' | 'music' | 'text';
 </script>
 
 <script lang="ts">
   // The tools for the selected clip: Clip (order, delete, speed), Crop & rotate, Colour, Audio;
+  // Text: titles, captions and photos over the video (OverlayPanel);
   // and Music: the songs on the music lanes (the selected one's volume, fades and start in the
   // song) and how they mix with the clips' sound. Every change goes through `onchange` with a
   // coalescing key, so one slider drag is one undo step.
@@ -37,6 +38,7 @@
     mdiDeleteOutline,
     mdiFilmstrip,
     mdiFlipHorizontal,
+    mdiFormatText,
     mdiMusicNote,
     mdiMusicNotePlus,
     mdiSwapHorizontal,
@@ -52,6 +54,7 @@
   import Icon from './Icon.svelte';
   import ColorPanel from './ColorPanel.svelte';
   import Slider from './Slider.svelte';
+  import OverlayPanel from './OverlayPanel.svelte';
 
   let {
     project,
@@ -65,6 +68,10 @@
     onaddmusic,
     onreplacemusic,
     player = null,
+    selectedOverlayId = null,
+    onselectoverlay = () => {},
+    onaddtext = () => {},
+    onaddphoto = () => {},
   }: {
     project: Project;
     selectedId: string | null;
@@ -81,6 +88,12 @@
     onreplacemusic: (id: string) => void;
     /** For the look thumbnails (the clip's frame at the playhead). */
     player?: Player | null;
+    selectedOverlayId?: string | null;
+    onselectoverlay?: (id: string) => void;
+    /** Add a text at the playhead. */
+    onaddtext?: () => void;
+    /** Pick photos from Immich to put over the video at the playhead. */
+    onaddphoto?: () => void;
   } = $props();
 
   const index = $derived(project.clips.findIndex((c) => c.id === selectedId));
@@ -125,11 +138,22 @@
   <button class:active={tab === 'crop'} onclick={() => ontab('crop')}><Icon path={mdiCropRotate} /><span>Crop</span></button>
   <button class:active={tab === 'color'} onclick={() => ontab('color')}><Icon path={mdiPaletteOutline} /><span>Colour</span></button>
   <button class:active={tab === 'audio'} onclick={() => ontab('audio')}><Icon path={mdiVolumeHigh} /><span>Audio</span></button>
+  <button class:active={tab === 'text'} onclick={() => ontab('text')}><Icon path={mdiFormatText} /><span>Text</span></button>
   <button class:active={tab === 'music'} onclick={() => ontab('music')}><Icon path={mdiMusicNote} /><span>Music</span></button>
 </nav>
 
 <section class="panel">
-  {#if tab === 'music'}
+  {#if tab === 'text'}
+    <OverlayPanel
+      {project}
+      selectedId={selectedOverlayId}
+      time={player?.time ?? 0}
+      {onchange}
+      onselect={onselectoverlay}
+      {onaddtext}
+      {onaddphoto}
+    />
+  {:else if tab === 'music'}
     {#if !project.soundtracks.length}
       <p class="hint">Add songs from this device. Each sits on a music lane under the clips: move it, trim it and fade it there.</p>
       <div class="row center">

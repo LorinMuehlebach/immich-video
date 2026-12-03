@@ -2,13 +2,30 @@
   // The preview: the project's canvas fitted into the available space, drawn by the WebGL renderer
   // from the player's current source. The <video>/<img> sources stay in the page (browsers stop
   // decoding detached or display:none media) but are invisible.
-  import { FrameRenderer } from '@immich-video/render';
+  import { FrameRenderer, OverlayRasterizer } from '@immich-video/render';
   import { untrack } from 'svelte';
   import type { Project } from '@immich-video/timeline';
+  import OverlayHandles from './OverlayHandles.svelte';
   import type { Player } from '../player.svelte.ts';
   import { lutLibrary } from '../luts.svelte.ts';
+  import { loadFonts } from '../fonts.ts';
+  import { overlayImages } from '../overlay-images.svelte.ts';
 
-  let { player, project }: { player: Player; project: Project } = $props();
+  let {
+    player,
+    project,
+    selectedOverlayId = null,
+    onselectoverlay = () => {},
+    onchange = () => {},
+  }: {
+    player: Player;
+    project: Project;
+    /** The overlay with a box and handles around it; null: none. */
+    selectedOverlayId?: string | null;
+    onselectoverlay?: (id: string) => void;
+    /** An overlay moved, scaled or turned on the picture. */
+    onchange?: (next: Project, key: string) => void;
+  } = $props();
 
   let canvas: HTMLCanvasElement;
   let v0: HTMLVideoElement;
@@ -19,9 +36,18 @@
   let boxH = $state(0);
   let error = $state('');
   let renderer: FrameRenderer | null = null;
+  const overlays = new OverlayRasterizer();
+  /** Bumped when the fonts arrive, so text drawn with a fallback font is drawn again. */
+  let fontsReady = $state(0);
+  let fontsWanted = false;
 
   const aspect = $derived(project.canvas.width / project.canvas.height);
   const fit = $derived(boxW / Math.max(1, boxH) > aspect ? { w: boxH * aspect, h: boxH } : { w: boxW, h: boxW / aspect });
+  /** The drawing buffer: screen pixels, at most 2× (sharper is invisible on a phone and costs GPU time). */
+  const buffer = $derived.by(() => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    return { w: Math.max(2, Math.round(fit.w * dpr)), h: Math.max(2, Math.round(fit.h * dpr)) };
+  });
 
   $effect(() => {
     void lutLibrary.load();
@@ -40,15 +66,20 @@
 
   function draw() {
     if (!renderer || fit.w <= 0 || fit.h <= 0) return;
-    // Screen pixels, at most 2× (sharper is invisible on a phone and costs GPU time).
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.resize(Math.max(2, Math.round(fit.w * dpr)), Math.max(2, Math.round(fit.h * dpr)));
+    drawFrame();
+    // Text and photos over whatever the frame shows.
+    renderer.drawOverlays(overlays.draws(project, player.time, renderer.canvas.width, renderer.canvas.height));
+  }
+
+  function drawFrame() {
+    if (!renderer) return;
+    renderer.resize(buffer.w, buffer.h);
     const frames = player.frames();
     const time = player.time / 1e6;
     let drew = false;
     for (const f of frames) {
       if (f.source) {
-        renderer.draw(f.source, f.width, f.height, f.clip, aspect, time, f.layer);
+        renderer.draw(f.source, f.width, f.height, f.clip, aspect, time, f.layer, f.turn);
         shown[f.layer.slot] = f.clip.id;
         lastSlot = f.layer.slot;
         drew = true;
@@ -82,13 +113,38 @@
     if (renderer) renderer.luts = lutLibrary.map;
     void player.tick;
     void project;
+    void fontsReady;
+    overlays.images = overlayImages.map;
+    untrack(() => overlayImages.want(project));
+    // The fonts (~240 kB) only once there is text to draw.
+    if (!fontsWanted && project.overlays.some((o) => o.kind === 'text')) {
+      fontsWanted = true;
+      void loadFonts().then(() => fontsReady++);
+    }
     void fit;
     draw();
   });
 </script>
 
 <div class="box" bind:clientWidth={boxW} bind:clientHeight={boxH}>
-  <canvas bind:this={canvas} style:width="{fit.w}px" style:height="{fit.h}px" onclick={() => player.toggle()}></canvas>
+  <div class="frame" style:width="{fit.w}px" style:height="{fit.h}px">
+    <canvas bind:this={canvas} style:width="{fit.w}px" style:height="{fit.h}px"></canvas>
+    <OverlayHandles
+      {project}
+      time={player.time}
+      selectedId={selectedOverlayId}
+      rasterizer={overlays}
+      width={fit.w}
+      height={fit.h}
+      bufferWidth={buffer.w}
+      bufferHeight={buffer.h}
+      version={fontsReady + overlayImages.map.size}
+      onselect={onselectoverlay}
+      {onchange}
+      ontap={() => player.toggle()}
+      onstart={() => player.pause()}
+    />
+  </div>
   {#if error}<p class="error">Preview unavailable: {error}</p>{/if}
 </div>
 <div class="sources" aria-hidden="true">
@@ -110,6 +166,10 @@
     justify-content: center;
     overflow: hidden;
     background: #000;
+  }
+  .frame {
+    position: relative;
+    flex: none;
   }
   canvas {
     display: block;

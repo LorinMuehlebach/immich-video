@@ -1,13 +1,20 @@
 <script lang="ts">
   // Bottom sheet: videos and photos taken around the anchor's date. Tap to pick (in order), then Add.
+  // `photos`: photos only, for image overlays (a logo or sticker), from any date by default.
   import { formatTime } from '@immich-video/timeline';
   import { mdiClose, mdiPlay } from '@mdi/js';
   import { nearbyAssets, thumbnailUrl, type AssetInfo } from '../api.ts';
   import Icon from './Icon.svelte';
 
-  let { around, onadd, onclose }: { around: string; onadd: (assets: AssetInfo[]) => void; onclose: () => void } = $props();
+  let {
+    around,
+    onadd,
+    onclose,
+    photos = false,
+  }: { around: string; onadd: (assets: AssetInfo[]) => void; onclose: () => void; photos?: boolean } = $props();
 
-  let days = $state(3);
+  // svelte-ignore state_referenced_locally
+  let days = $state(photos ? 0 : 3);
   let assets = $state<AssetInfo[] | null>(null);
   let error = $state('');
   let picked = $state<string[]>([]);
@@ -16,7 +23,7 @@
     const span = days;
     assets = null;
     error = '';
-    nearbyAssets(around, span).then(
+    nearbyAssets(around, span, 200, photos).then(
       (a) => (assets = a),
       (e) => (error = e instanceof Error ? e.message : String(e)),
     );
@@ -33,15 +40,16 @@
 </script>
 
 <div class="backdrop" role="presentation" onclick={onclose}></div>
-<div class="sheet" role="dialog" aria-label="Add videos and photos">
+<div class="sheet" role="dialog" aria-label={photos ? 'Add a photo over the video' : 'Add videos and photos'}>
   <header>
     <button class="icon" onclick={onclose} aria-label="Close"><Icon path={mdiClose} /></button>
-    <strong>Add clips</strong>
+    <strong>{photos ? 'Add photos' : 'Add clips'}</strong>
     <select bind:value={days} aria-label="Taken within">
       <option value={1}>± 1 day</option>
       <option value={3}>± 3 days</option>
       <option value={14}>± 2 weeks</option>
       <option value={90}>± 3 months</option>
+      <option value={0}>Any date</option>
     </select>
     <button class="primary" disabled={!picked.length} onclick={add}>Add {picked.length || ''}</button>
   </header>
@@ -50,7 +58,7 @@
   {:else if !assets}
     <p class="msg">Loading…</p>
   {:else if !assets.length}
-    <p class="msg">Nothing taken around this date.</p>
+    <p class="msg">{days ? 'Nothing taken around this date.' : 'Nothing found.'}</p>
   {:else}
     <div class="grid">
       {#each assets as a (a.assetId)}

@@ -76,5 +76,5 @@ export function canvasSize(width: number, height: number, maxEdge = 3840): { wid
 export function createProject(anchor: ClipAsset, newId: () => string): Project {
   const clip = newClip(newId(), anchor);
   const canvas: Canvas = { ...canvasSize(clip.source.width, clip.source.height), fps: { ...DEFAULT_FPS } };
-  return { version: PROJECT_VERSION, anchorAssetId: anchor.assetId, canvas, clips: [clip], soundtracks: [] };
+  return { version: PROJECT_VERSION, anchorAssetId: anchor.assetId, canvas, clips: [clip], soundtracks: [], overlays: [] };
 }

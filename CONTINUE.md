@@ -23,6 +23,16 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ### Latest changes
 
+- **Portrait phone videos in Firefox:** Firefox uploads a `<video>` to WebGL as stored, without
+  the file's rotation (while `videoWidth/Height` are upright), so iPhone portrait videos came out
+  sideways and squeezed in the preview whenever Immich served the original (rotation tag kept).
+  `videoRotationIgnored()` (`render/src/video-rotation.ts`) probes this once with an embedded
+  rotated 32×16 VP9 clip; where it is ignored, the player reads each video's rotation with
+  Mediabunny (`@immich-video/media/rotation`) and passes it as `FrameRenderer.draw`'s `turn`,
+  added to the clip's quarter turns in the shader. Checked headless: Firefox (probe true, turn
+  90, upright) and Chromium (probe false); **not yet seen with a real iPhone file in the editor**.
+  Export and the 2D-canvas paths (look thumbnails) were already right.
+
 - **Look thumbnails** in the Looks tab: each look (built-in and custom) drawn on the selected
   clip's frame at the playhead, with the clip's crop and other colour settings (the chosen look
   at its amount, the others at 100 %). When the playhead isn't on the clip, Immich's preview
@@ -111,6 +121,8 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
   - 4K60 H.264 `42b46e47-156c-4bf8-add2-d43e5ba409e0`
   - 4K30 HEVC `80a7c82f-5cb8-4615-b178-196ed7746bb4`
   - 4K30 portrait (90° rotation flag) `2019e6ad-15c2-4b6a-bb10-5be1c8c8ad23`
+- **Test sticker** (512 px PNG, semi-transparent yellow disc with a white ring; the only photo in
+  the local Immich, for image overlays): `451a5b36-2557-4b87-99af-3c3b8528c06f`
 - **Headless browser tests:** see `docs/development.md` (GPU flags, Firefox notes). The
   session's Playwright scripts lived in the scratchpad and are gone; they mocked `/api/**` with
   `page.route` (Range requests needed for seeking) and read results with ffprobe.
@@ -138,6 +150,84 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ## Next steps, in order
 
+0. **Overlays (text and images on top of the video, for social media edits)** — in progress.
+   - **Model** (`timeline/src/overlays.ts`): `project.overlays`, each with its own `start`/`end`
+     on the timeline like a soundtrack (doesn't move with the clips), centre `x`/`y` (0..1 of
+     the canvas), `size` (fraction of the canvas's short edge: font size for text, width for
+     an image), `rotate`, `opacity`, an in and an out animation (none, fade, pop, slide up).
+     Text: text, font (one of a few bundled OFL fonts), colour, style (plain, outline, shadow,
+     box), box colour, alignment. Image: an Immich asset (its **original**: thumbnails lose PNG
+     transparency). Array order = drawing order. `overlayStateAt` gives the animated opacity,
+     offset and scale; preview and export both use it.
+   - **Render:** an `OverlayRasterizer` draws each overlay once into a bitmap (2D canvas
+     `fillText`; cached by content), `FrameRenderer.drawOverlay` composites it as a textured
+     quad after the clip layers (not colour-graded). Fonts self-hosted (woff2), awaited before
+     the export together with the images.
+   - **Export:** draw `overlayStateAt` for each frame before grabbing it.
+   - **UI:** a "Text" tab (textarea, font chips, colour swatches, style, alignment, opacity,
+     in/out animation; "Add image" through the Add sheet with photos only); overlay lanes
+     *above* the clips, as the music lanes below (move, trim, split, delete, snapping); a DOM
+     layer on the preview with only the selection box and handles (drag, corner handle or
+     pinch to scale and rotate, snap to the centre lines); a 9:16 safe-zone guide (TikTok /
+     Reels buttons).
+   - **Order:** model → rasteriser + `drawOverlay` (headless check) → export → Text tab →
+     timeline lanes → handles and safe zones.
+   - **Done: the model** (`timeline/src/overlays.ts`, tested in `overlays.test.ts`): types in
+     `types.ts`, `parseOverlay`/`parseOverlays` (also clamp every edit), add text / image,
+     update, move, trim, split, duplicate, arrange, remove, `overlayStateAt`, `overlaysAt`,
+     `overlayLanes`, `overlayAssetIds`. `parseProject` reads them (older projects: none). The
+     lane layout moved to `lanes.ts` (`spanLanes`), shared with `soundtrackLanes`.
+   - **Done: drawing and export.** `render/src/overlay-geometry.ts` (box, quad, hit test; tested),
+     `render/src/overlays.ts` (`OverlayRasterizer`: text via `fillText` at the target's pixel
+     size, photos scaled into a canvas, LRU of 32; `loadOverlayFonts`, `OVERLAY_FONT_FACES`),
+     `FrameRenderer.drawOverlays` (own program and VAO on texture unit 3, premultiplied upload,
+     textures kept by overlay id). Fonts: Inter 700, Bebas Neue, Playfair Display 700,
+     Caveat 700, Anton (`@fontsource/*` 5.3.0, latin + latin-ext, `apps/editor/src/lib/fonts.ts`,
+     registered as `immich-video <family>`; loaded only once the project has text). Photos:
+     `lib/overlay-images.svelte.ts` (the original, else the full-size preview; ≤ 3840 px). The
+     preview draws overlays after the frame; the export loads fonts and photos
+     (`ExportSources.fonts`, `overlayImage`) and draws them on every frame. Checked headless in
+     Chromium (all styles and fonts, umlauts, emoji fallback, rotation, transparency).
+   - **Done: the Text tab** (`ui/OverlayPanel.svelte`, tab `text` in `ToolPanel`): list of the
+     overlays (top first, each text in its font), Add text / Add photo at the playhead, and for
+     the selected one: duplicate, front, back, delete; textarea; font chips; style and
+     alignment; colour and accent swatches (+ colour picker); size, left–right, top–bottom,
+     rotate, opacity; in/out animation and length; Starts here / Ends here / Move here.
+     `App.svelte`: `selectedOverlayId`, `selectOverlay` (seeks to where it is fully in when it
+     isn't showing), Delete removes the selected overlay on the Text tab, the keyboard shortcuts
+     ignore textareas. New texts go where no other overlay shows then (`freeY`). The Add sheet
+     has a `photos` mode (photos only, "Any date" first; `nearbyAssets(…, photos)`).
+     Checked in the real editor against the local stack (headless Chromium on the GPU, desktop
+     and phone width): two texts and a PNG sticker added, then a 5 s 4K export downloaded;
+     frames at 0.1 / 1.5 / 4 s show the pop, the slide, the sticker's transparency and the
+     overlays' end, as in the preview. **Not yet: Firefox, Safari / iOS (keyboard over the
+     textarea), by hand.**
+   - **Done: handles on the preview** (`ui/OverlayHandles.svelte`, a layer over the canvas in
+     `Preview.svelte`; the box shows on the Text tab): tap an overlay to select it (selected
+     first, then from the top; also from other tabs, which switches to Text), tap elsewhere to
+     play/pause (the canvas's old click); drag to move (snaps to the centre lines, pink guides);
+     corner handles scale; the round handle on a stick turns (snaps to 45° steps; goes under the
+     box near the top edge); two fingers scale, turn and move together. One undo step per
+     gesture (`ogesture:<id>:<n>` keys). Helpers `angleOf`, `snapAngle`, `snapTo` in
+     `overlay-geometry.ts` (tested); `OverlayRasterizer.box(o, state, w, h)`. Checked headless
+     with mouse and CDP touch (move, snap, scale, rotate, undo, pinch, tap to play); **not by
+     hand or on a real phone yet**.
+   - **Done: whole length and typing on the picture.** New texts and photos show over the whole
+     video (`addTextOverlay(project, id, text?, span?)`, `addImageOverlay(project, image, id,
+     span?)`; span defaults to 0..project end; it doesn't grow when clips are added later).
+     Double-click / double-tap a text on the preview to type in it: a transparent `<textarea>`
+     inside the rotated box, same font, size, line height (`TEXT_LINE`) and padding
+     (`TEXT_PAD`), letters invisible so the renderer's text shows with the caret and selection
+     on top; focused synchronously in the tap (`flushSync`) so phones show the keyboard; the
+     default "Text" is selected to be replaced; Escape, blur or a tap outside ends it (that tap
+     doesn't play). Checked headless (mouse double-click, CDP touch double tap, selection lines
+     up with the drawn lines); **not on iOS / Android yet** (keyboard, caret).
+   - **Next:** overlay lanes in the timeline (step 5), the safe-zone guide. Maybe: give new
+     photos a free spot too; overlays that reach the end follow the project when it grows.
+   - **Left out:** keyframed motion, auto-captions, sticker library, templates, per-word
+     captions, overlays that stick to a clip.
+   - **Check early:** `OffscreenCanvas` 2D text with loaded fonts in a worker on iOS (for the
+     export worker); cap a large PNG's decoded size at the canvas size.
 1. **Colour:** try the custom looks by hand (import, preview, export, another browser).
    Open points:
    - texture / clarity / dehaze need blurred passes (immich-raw's band split) — left out.
@@ -177,7 +267,10 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ## Map
 
-- `README.md`: what it is, and how to install it.
+- `README.md`: what it is, features (linking the user guides), quick install.
+- User guides (like immich-raw's, no screenshots yet): `docs/getting-started.md`, `editing.md`,
+  `colour.md`, `text.md`, `sound.md`, `export.md`, `mobile.md`, `installation.md`. Update them
+  with UI changes.
 - `docs/architecture.md`: packages, project model, preview, export.
 - `docs/roadmap.md`: the checklist.
 - `docs/development.md`: dev server, local stack, headless GPU, debugging exports.

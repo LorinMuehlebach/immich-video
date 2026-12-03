@@ -1,0 +1,96 @@
+# Cutting, crop and format
+
+## The timeline
+
+The playhead is the line in the middle of the timeline; it stays there, and the timeline moves
+under it.
+
+- **Move through the video:** swipe the timeline sideways (with momentum on phones), or drag it with
+  the mouse. Pressing play makes the timeline follow the playhead.
+- **Zoom:** pinch with two fingers, or Ctrl/⌘ + mouse wheel.
+- **Step one frame:** the ⏮ and ⏭ buttons next to play, or ← and → (also `,` and `.`).
+
+From top to bottom the timeline shows:
+- **the clips,** each with a thumbnail;
+- **each clip's own sound,** drawn as its level, with its fades ([Sound and music](sound.md));
+- **the music lanes,** with the songs you added.
+
+## Clips
+
+**Tap a clip** to select it. The selected clip is outlined, and the tool tabs (Clip, Crop, Colour,
+Audio) work on it.
+
+- **Split:** put the playhead where the cut should be and press the scissors (or `S`). When a song
+  is selected, the scissors split the song instead.
+- **Trim:** drag the handles at the ends of the selected clip. The picture shows the frame at the
+  edge you are dragging. Trims land on whole frames.
+- **Reorder:** the ◀ and ▶ arrows in the **Clip** tab move the selected clip one place.
+- **Delete:** the bin in the **Clip** tab, or Delete / Backspace. The last clip can't be deleted.
+- **Add more:** **+** next to the time ([Getting started](getting-started.md#adding-more-clips)).
+
+### Speed
+
+The **Clip** tab has the speed of a video clip: 0.25×, 0.5×, 0.75×, 1×, 1.5×, 2×, 3× or 4×. The
+clip gets shorter or longer on the timeline. The sound keeps its pitch, in the preview and in the
+export.
+
+### Photos
+
+A photo is a still clip. **Show for** in the **Clip** tab sets how long it shows (0.5 to 15 s, 3 s
+when added). Photos have no sound. Their crop, rotation and colour work as for videos.
+
+## Transitions
+
+Each cut between two clips has a small button on the timeline. Tap it to pick how one clip goes
+into the next:
+
+- **Cut:** straight from one to the next (no transition);
+- **Dissolve:** the clips blend into each other;
+- **Black** or **White:** the picture dips to black or white and comes back on the next clip.
+
+**Duration** sets the length (0.1 to 3 s). The two clips overlap for that time, so the video gets a
+little shorter. **Apply to all cuts** puts the same transition on every cut; with **Cut** picked
+the button reads **Remove all transitions**.
+
+## Crop, rotate and the video format
+
+The **Crop** tab works on the selected clip, except for **Video format**, which is the whole video's.
+
+- **Rotate** left or right by 90°, and **Flip** the clip as in a mirror.
+- **Straighten:** ±45°. The picture zooms in just enough that no black corners show.
+- **Crop this clip:** the largest centred crop of the clip in that shape: **Original** (no crop),
+  **16:9**, **9:16**, **1:1** or **4:5**.
+- **Video format:** the shape of the exported video. **16:9** for TVs and YouTube, **9:16** for
+  phones, Reels, TikTok and Stories, **1:1** or **4:5** for feeds; **Original** is the shape of the
+  anchor (after its rotation and crop). The size keeps its long edge.
+
+A clip whose shape differs from the video's format is shown whole, with black bars. To fill the
+frame instead, crop the clip to the same shape as the format.
+
+## Undo, redo and saving
+
+Every change can be undone: the arrows at the top, Ctrl+Z / ⌘Z to undo, Ctrl+Shift+Z or Ctrl+Y to
+redo. Dragging a slider or a handle is one step. **Save** stores the project in Immich
+([Getting started](getting-started.md#3-save)).
+
+## Keyboard shortcuts
+
+| Key | What it does |
+|---|---|
+| Space or `K` | Play / pause |
+| ← / → (or `,` / `.`) | One frame back / forward |
+| Shift + ← / → | One second back / forward |
+| `S` | Split at the playhead (the selected song, or the clip) |
+| Delete / Backspace | Delete the selected clip, song, or (on the Text tab) text or photo |
+| Ctrl/⌘ + Z | Undo |
+| Ctrl/⌘ + Shift + Z, Ctrl + Y | Redo |
+| Ctrl/⌘ + S | Save |
+
+The shortcuts don't fire while you type in a text field.
+
+### Sliders
+
+Every slider works like immich-raw's:
+- **double-click or double-tap** its label or track to reset it;
+- **click the value** to type one;
+- with the slider focused, the arrow keys move it, **Shift + arrows** ten times as far.

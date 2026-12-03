@@ -29,7 +29,7 @@ import {
   type InputAudioTrack,
   type InputVideoTrack,
 } from 'mediabunny';
-import { FrameRenderer } from '@immich-video/render';
+import { FrameRenderer, loadOverlayFonts, OverlayRasterizer, type OverlayFontFile } from '@immich-video/render';
 import { SECOND, soundtrackFileKey, type Clip, type CubeLut, type Project } from '@immich-video/timeline';
 import { audioBitrate, outputCanvas, videoBitrate, type AudioCodecId, type ExportSettings, type VideoCodecId } from './settings.ts';
 import { MIX_RATE, mixProject, type Pcm } from './mix.ts';
@@ -42,6 +42,10 @@ export interface ExportSources {
   image(assetId: string): Promise<ImageBitmap>;
   /** The soundtracks' files, by soundtrackFileKey (every soundtrack's file is needed). */
   music: ReadonlyMap<string, Blob>;
+  /** An image overlay's photo, upright, with its transparency (the export closes it). */
+  overlayImage?(assetId: string): Promise<ImageBitmap>;
+  /** The overlay fonts, loaded before the first frame (text without them uses a fallback font). */
+  fonts?: readonly OverlayFontFile[];
   /** Request settings for the video URLs (credentials, headers). */
   requestInit?: RequestInit;
 }
@@ -504,6 +508,7 @@ export async function exportProject(edited: Project, { settings, sources, onProg
   const videoAssets = [...new Set(project.clips.filter((c) => c.kind === 'video').map((c) => c.assetId))];
   const opened = new Map<string, OpenVideo>();
   const images = new Map<string, ImageBitmap>();
+  const overlayImages = new Map<string, ImageBitmap>();
   let output: Output | null = null;
   let sinkToAbandon: { abandon: () => Promise<void> } | null = null;
   try {
@@ -521,6 +526,18 @@ export async function exportProject(edited: Project, { settings, sources, onProg
     for (const clip of project.clips) {
       if (clip.kind === 'image' && !images.has(clip.assetId)) images.set(clip.assetId, await sources.image(clip.assetId));
     }
+    // The overlays: fonts, and the photos of image overlays (one missing is left out, not fatal).
+    if (project.overlays.length && sources.fonts) await loadOverlayFonts(sources.fonts).catch((e) => log('overlay fonts failed', e));
+    for (const o of project.overlays) {
+      if (o.kind !== 'image' || overlayImages.has(o.assetId) || !sources.overlayImage) continue;
+      try {
+        overlayImages.set(o.assetId, await sources.overlayImage(o.assetId));
+      } catch (e) {
+        log(`overlay photo ${o.assetId} left out`, e);
+      }
+    }
+    const overlays = new OverlayRasterizer();
+    overlays.images = overlayImages;
 
     // 2. The sound, whole (a few MB per minute). Without an audio encoder the video is silent.
     const hasSound = project.clips.some((c) => c.kind === 'video' && !c.audio.muted && opened.get(c.assetId)?.audio) || project.soundtracks.length > 0;
@@ -677,6 +694,7 @@ export async function exportProject(edited: Project, { settings, sources, onProg
           }
         }
         if (!layers.length) renderer.clear();
+        renderer.drawOverlays(overlays.draws(project, frameTime(frames, k), width, height));
         await emit(k);
       }
     } finally {
@@ -708,5 +726,6 @@ export async function exportProject(edited: Project, { settings, sources, onProg
   } finally {
     for (const v of opened.values()) v.input.dispose();
     for (const img of images.values()) img.close();
+    for (const img of overlayImages.values()) img.close();
   }
 }
