@@ -216,7 +216,7 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
      hand or on a real phone yet**.
    - **Done: whole length and typing on the picture.** New texts and photos show over the whole
      video (`addTextOverlay(project, id, text?, span?)`, `addImageOverlay(project, image, id,
-     span?)`; span defaults to 0..project end; it doesn't grow when clips are added later).
+     span?)`; span defaults to 0..project end).
      Double-click / double-tap a text on the preview to type in it: a transparent `<textarea>`
      inside the rotated box, same font, size, line height (`TEXT_LINE`) and padding
      (`TEXT_PAD`), letters invisible so the renderer's text shows with the caret and selection
@@ -240,8 +240,11 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
    - Both checked headless in Chromium against the local stack (desktop and phone width with
      touch: select, trim, move, undo, split, add on the empty lane; no console errors);
      **not by hand or on a real phone yet**.
-   - **Next (maybe):** give new photos a free spot too; overlays that reach the end follow the
-     project when it grows; a way to turn the safe-zone guide off.
+   - **Done: overlays follow the end.** `followProjectEnd(before, after)` (tested), applied in
+     `App.commit`: an overlay that reached the end keeps reaching it when the video gets longer or
+     shorter (not one whose end the edit changed itself; never below MIN_CLIP). New photos get a
+     free spot (`freeY`) like texts.
+   - **Next (maybe):** a way to turn the safe-zone guide off.
    - **Left out:** keyframed motion, auto-captions, sticker library, templates, per-word
      captions, overlays that stick to a clip.
    - **Check early:** `OffscreenCanvas` 2D text with loaded fonts in a worker on iOS (for the
@@ -253,8 +256,12 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
    - run it in a worker; the sound mix is held in memory (~23 MB per minute);
    - Safari/iOS: AAC config (`aacLcAudioSpecificConfig`, WebKit 302253), OPFS `createWritable`;
    - variable-frame-rate phone videos;
-   - option to decode Immich's playback copy instead of the original (much faster when
-     exporting ≤ 1080p, esp. with software decoding);
+   - ~~option to decode Immich's playback copy~~ done: `ExportSettings.source` ('fast', the
+     default, or 'original'), `ExportSources.copyUrl`, `copyIsEnough` (settings.ts, tested: the
+     copy's area × each crop's ≥ the output's, 8 % slack). Checked headless: 4K HEVC at 720p reads
+     the 720p copy (2 min in 25 s); at 1080p the copy is too small and the original is read; a 4K
+     H.264 asset's "copy" is the original itself (Immich doesn't transcode it). **Speed gain on a
+     decodable original not measured yet** (try a 4K H.264 with Immich's transcode policy "all");
    - remember a failed hardware decoder per browser; encode speed test in `?probe`.
 3. **Phase 1 device tests** (`docs/roadmap.md`): `?probe` on an iPhone over HTTPS, cuts on iOS.
 4. **Phase 3 UX:** drag-to-reorder, crop handles, snapping, filmstrip thumbnails, a music strip

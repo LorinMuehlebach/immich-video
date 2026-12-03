@@ -29,6 +29,11 @@ Folded under **Options**; the choices are remembered on this device.
 - **Sound:** AAC (plays everywhere), Opus, or **No sound.**
 - **Use hardware decoding and encoding:** on by default; faster. Turn it off if exports fail or
   look wrong.
+- **Read Immich's smaller copies when they are big enough:** on by default. Immich keeps a
+  playback copy of most videos (by default 720p H.264). When that copy has enough pixels for the
+  chosen resolution (taking crops into account), the export reads it instead of the original,
+  which is much quicker, above all for 4K or HEVC originals. Turn it off to always read the
+  originals.
 
 ## Where it goes
 

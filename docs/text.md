@@ -61,7 +61,9 @@ are the in and out animations. When there are none yet, **Add text** on the empt
   - **Ends here:** it disappears at the playhead;
   - **Move here:** it starts at the playhead, keeping its length.
 
-  Texts and photos keep their time when you change the clips; they don't move with a clip.
+  Texts and photos keep their time when you change the clips; they don't move with a clip. One
+  that lasts until the end of the video keeps lasting until the end when the video gets longer or
+  shorter.
 - **Duplicate**, **Bring to front**, **Send to back**, **Delete** (also Delete / Backspace).
 
 ## Tips

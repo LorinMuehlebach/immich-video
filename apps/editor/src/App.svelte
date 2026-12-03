@@ -15,6 +15,7 @@
     addTextOverlay,
     overlayStateAt,
     moveOverlay,
+    followProjectEnd,
     splitOverlay,
     trimOverlay,
     moveSoundtrack,
@@ -221,6 +222,8 @@
   }
 
   function commit(next: Project, key?: string) {
+    // Titles over the whole video stay over the whole video when the clips change.
+    if (history) next = followProjectEnd(history.current, next);
     history?.commit(next, key ?? null);
   }
 

@@ -30,14 +30,19 @@ import {
   type InputVideoTrack,
 } from 'mediabunny';
 import { FrameRenderer, loadOverlayFonts, OverlayRasterizer, type OverlayFontFile } from '@immich-video/render';
-import { SECOND, soundtrackFileKey, type Clip, type CubeLut, type Project } from '@immich-video/timeline';
-import { audioBitrate, outputCanvas, videoBitrate, type AudioCodecId, type ExportSettings, type VideoCodecId } from './settings.ts';
+import { SECOND, soundtrackFileKey, type Clip, type Crop, type CubeLut, type Project } from '@immich-video/timeline';
+import { audioBitrate, copyIsEnough, outputCanvas, videoBitrate, type AudioCodecId, type ExportSettings, type VideoCodecId } from './settings.ts';
 import { MIX_RATE, mixProject, type Pcm } from './mix.ts';
 import { framePlan, frameTime, type ClipFrames } from './plan.ts';
 
 export interface ExportSources {
   /** URLs to try for a video clip's file, best first (e.g. the original, then a transcoded copy). */
   videoUrls(assetId: string): string[];
+  /**
+   * A copy of a video that is quicker to decode (Immich's playback transcode), read instead of
+   * videoUrls when settings.source is 'fast' and it has enough pixels for the output.
+   */
+  copyUrl?(assetId: string): string;
   /** A photo clip's picture, upright. */
   image(assetId: string): Promise<ImageBitmap>;
   /** The soundtracks' files, by soundtrackFileKey (every soundtrack's file is needed). */
@@ -512,10 +517,27 @@ export async function exportProject(edited: Project, { settings, sources, onProg
   let output: Output | null = null;
   let sinkToAbandon: { abandon: () => Promise<void> } | null = null;
   try {
+    /** Immich's quicker copy of a video when it has enough pixels for every clip using it; else null. */
+    async function openCopy(url: string, crops: Crop[]): Promise<OpenVideo | null> {
+      try {
+        const copy = await openVideo([url], tries, sources.requestInit);
+        const size = { width: copy.video.displayWidth, height: copy.video.displayHeight };
+        if (copyIsEnough(crops, { width, height }, size)) {
+          log(`using the copy (${size.width} × ${size.height})`);
+          return copy;
+        }
+        log(`the copy (${size.width} × ${size.height}) is too small for ${width} × ${height}: the original`);
+        copy.input.dispose();
+      } catch (e) {
+        log('the copy can’t be read, the original then', e);
+      }
+      return null;
+    }
     for (const [i, assetId] of videoAssets.entries()) {
       aborted(signal);
       try {
-        const video = await openVideo(sources.videoUrls(assetId), tries, sources.requestInit);
+        const crops = project.clips.filter((c) => c.kind === 'video' && c.assetId === assetId).map((c) => c.transform.crop);
+        const video = (settings.source === 'fast' && sources.copyUrl ? await openCopy(sources.copyUrl(assetId), crops) : null) ?? (await openVideo(sources.videoUrls(assetId), tries, sources.requestInit));
         opened.set(assetId, video);
         if (video.decoder.hardwareError) onFallback?.('decoder', video.decoder.hardwareError);
       } catch (e) {

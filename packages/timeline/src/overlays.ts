@@ -205,14 +205,15 @@ export interface OverlayImage {
   height: number;
 }
 
-/** Adds an Immich photo over the whole video (or `span`), in the middle of the picture, on top of the others. */
+/** Adds an Immich photo over the whole video (or `span`), in the middle of the picture (or above or below overlays already there), on top of the others. */
 export function addImageOverlay(project: Project, image: OverlayImage, id: string, span: OverlaySpan = {}): Project {
+  const sp = newSpan(project, span);
   return add(project, {
     id,
     kind: 'image',
-    ...newSpan(project, span),
+    ...sp,
     x: 0.5,
-    y: 0.5,
+    y: freeY(project, sp.start, sp.end),
     size: DEFAULT_IMAGE_SIZE,
     rotate: 0,
     opacity: 1,
@@ -293,6 +294,28 @@ export function arrangeOverlay(project: Project, id: string, to: 'front' | 'back
   const rest = project.overlays.filter((x) => x !== o);
   const overlays = to === 'front' ? [...rest, o] : [o, ...rest];
   return overlays.every((x, k) => x === project.overlays[k]) ? project : { ...project, overlays };
+}
+
+/**
+ * `after` (an edit of `before`) with the overlays that reached the end of the video in `before`
+ * still reaching it: when the clips get longer or shorter, a title over the whole video stays over
+ * the whole video. An overlay whose end the edit itself changed is left as it is, and one never
+ * gets shorter than MIN_CLIP.
+ */
+export function followProjectEnd(before: Project, after: Project): Project {
+  const was = projectDuration(before);
+  const now = projectDuration(after);
+  if (was === now || !after.overlays.length) return after;
+  const ended = new Map(before.overlays.filter((o) => o.end === was).map((o) => [o.id, o]));
+  let changed = false;
+  const overlays = after.overlays.map((o) => {
+    if (ended.get(o.id)?.end !== o.end) return o;
+    const next = parseOverlay({ ...o, end: Math.max(now, o.start + MIN_CLIP) });
+    if (!next || next.end === o.end) return o;
+    changed = true;
+    return next;
+  });
+  return changed ? { ...after, overlays } : after;
 }
 
 /** How an overlay is drawn at a moment, on top of its own settings. */

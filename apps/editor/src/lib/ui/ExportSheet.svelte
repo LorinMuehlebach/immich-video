@@ -205,6 +205,7 @@
         luts: lutLibrary.map,
         sources: {
           videoUrls: (id) => [originalUrl(id), playbackUrl(id)],
+          copyUrl: playbackUrl,
           image: loadImage,
           music: musicFiles,
           // A copy: the export closes its bitmaps, the preview keeps using the cached ones.
@@ -336,6 +337,10 @@
         <label class="check">
           <input type="checkbox" checked={s.acceleration === 'auto'} onchange={(e) => set('acceleration', e.currentTarget.checked ? 'auto' : 'software')} />
           <span>Use hardware decoding and encoding <small>faster; turn off if exports fail or look wrong</small></span>
+        </label>
+        <label class="check">
+          <input type="checkbox" checked={s.source === 'fast'} onchange={(e) => set('source', e.currentTarget.checked ? 'fast' : 'original')} />
+          <span>Read Immich’s smaller copies when they are big enough <small>much faster for smaller exports; off: always the original files</small></span>
         </label>
       </details>
       <div class="choice" role="radiogroup" aria-label="Save to">
