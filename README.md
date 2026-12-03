@@ -14,7 +14,7 @@ you run next to your own Immich. It isn't affiliated with Immich.
 
 ![The editor: a title and a caption over the first clip, the Looks of the Colour tab on the right, the timeline with text lanes, clips, their sound and a song](docs/images/editor.jpg)
 
-> **Status: early release (0.1).** The editor opens projects, previews, edits and saves them, and
+> **Status: early release (0.2).** The editor opens projects, previews, edits and saves them, and
 > exports an MP4 into Immich or as a download. Tested in Chrome, Edge and Firefox on the desktop;
 > device tests on iOS and Android are still open: see [docs/roadmap.md](docs/roadmap.md).
 
