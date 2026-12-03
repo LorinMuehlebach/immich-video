@@ -30,6 +30,7 @@
     updateClip,
     updateSoundtrack,
     setTransition,
+    setTransform,
     splitAt,
     stepFrames,
     trimClip,
@@ -65,6 +66,10 @@
   /** The overlay the Text tab edits. */
   let selectedOverlayId = $state<string | null>(null);
   let adding = $state(false);
+  /** Cropping the selected clip on the picture (Crop tab). */
+  let cropping = $state(false);
+  /** The crop on the picture keeps the video's shape. */
+  let cropLock = $state(true);
   /** The Add sheet picks photos to put over the video (not clips). */
   let addingPhotos = $state(false);
   let exporting = $state(false);
@@ -151,6 +156,7 @@
 
   function setTab(next: Tab) {
     tab = next;
+    if (next !== 'crop') cropping = false;
     if (next !== 'music') selectedSoundId = null;
   }
 
@@ -171,6 +177,27 @@
       player.seek(Math.min(o.start + o.in.duration, Math.round((o.start + o.end) / 2)));
     }
   }
+
+  /** Crops the selected clip on the picture: pauses, and shows that clip when the playhead is elsewhere. */
+  function startCropping(on: boolean) {
+    cropping = on;
+    if (!on || !project || !player) return;
+    player.pause();
+    const i = project.clips.findIndex((c) => c.id === selectedId);
+    if (i < 0) return;
+    const start = clipStarts(project)[i]!;
+    const end = start + clipLength(project.clips[i]!);
+    if (player.time < start || player.time >= end) player.seek(Math.round((start + end) / 2));
+  }
+
+  // Cropping ends with the Crop tab, and follows the selection to another clip (showing it).
+  $effect(() => {
+    if (tab !== 'crop') cropping = false;
+  });
+  $effect(() => {
+    void selectedId;
+    if (untrack(() => cropping)) untrack(() => startCropping(true));
+  });
 
   function addText() {
     if (!project) return;
@@ -321,6 +348,7 @@
     else if (mod && e.key.toLowerCase() === 'y') history.redo();
     else if (mod && e.key.toLowerCase() === 's') void save();
     else if (mod) return;
+    else if (e.key === 'Escape' && cropping) cropping = false;
     else if (e.key === ' ' || e.key === 'k') player.toggle();
     else if (e.key === 's') split();
     else if (e.key === 'ArrowLeft' && e.shiftKey) player.seek(player.time - SECOND);
@@ -372,6 +400,10 @@
         onselectoverlay={selectOverlay}
         onchange={(next, key) => commit(next, key)}
         guides={tab === 'text'}
+        cropClipId={cropping && tab === 'crop' ? selectedId : null}
+        {cropLock}
+        oncrop={(id, crop, key) => project && commit(setTransform(project, id, { crop }), key)}
+        oncropdone={() => (cropping = false)}
       />
 
       <div class="transport">
@@ -454,6 +486,10 @@
         onselectoverlay={selectOverlay}
         onaddtext={addText}
         onaddphoto={() => (addingPhotos = true)}
+        {cropping}
+        oncropping={startCropping}
+        {cropLock}
+        oncroplock={(on) => (cropLock = on)}
       />
       </aside>
     </div>

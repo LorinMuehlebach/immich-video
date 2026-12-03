@@ -6,6 +6,8 @@
   import { untrack } from 'svelte';
   import type { Project } from '@immich-video/timeline';
   import OverlayHandles from './OverlayHandles.svelte';
+  import CropHandles from './CropHandles.svelte';
+  import type { Clip, Crop } from '@immich-video/timeline';
   import type { Player } from '../player.svelte.ts';
   import { lutLibrary } from '../luts.svelte.ts';
   import { loadFonts } from '../fonts.ts';
@@ -18,6 +20,10 @@
     onselectoverlay = () => {},
     onchange = () => {},
     guides = false,
+    cropClipId = null,
+    cropLock = true,
+    oncrop = () => {},
+    oncropdone = () => {},
   }: {
     player: Player;
     project: Project;
@@ -28,7 +34,18 @@
     onchange?: (next: Project, key: string) => void;
     /** Show the safe-zone guide on tall videos. */
     guides?: boolean;
+    /** Cropping this clip on the picture: it shows whole, with the crop box; no overlays. */
+    cropClipId?: string | null;
+    /** The crop keeps the video's shape. */
+    cropLock?: boolean;
+    oncrop?: (clipId: string, crop: Crop, key: string) => void;
+    oncropdone?: () => void;
   } = $props();
+
+  const FULL: Crop = { x: 0, y: 0, w: 1, h: 1 };
+  const cropClip = $derived(cropClipId ? (project.clips.find((c) => c.id === cropClipId) ?? null) : null);
+  /** How a clip is drawn: the one being cropped whole and unstraightened, so the box can show where the crop is. */
+  const lookOf = (clip: Clip): Clip => (clip.id === cropClipId ? { ...clip, transform: { ...clip.transform, crop: FULL, straighten: 0 } } : clip);
 
   let canvas: HTMLCanvasElement;
   let v0: HTMLVideoElement;
@@ -70,8 +87,8 @@
   function draw() {
     if (!renderer || fit.w <= 0 || fit.h <= 0) return;
     drawFrame();
-    // Text and photos over whatever the frame shows.
-    renderer.drawOverlays(overlays.draws(project, player.time, renderer.canvas.width, renderer.canvas.height));
+    // Text and photos over whatever the frame shows (not while cropping: the picture is the clip's whole frame).
+    renderer.drawOverlays(cropClipId ? [] : overlays.draws(project, player.time, renderer.canvas.width, renderer.canvas.height));
   }
 
   function drawFrame() {
@@ -82,7 +99,7 @@
     let drew = false;
     for (const f of frames) {
       if (f.source) {
-        renderer.draw(f.source, f.width, f.height, f.clip, aspect, time, f.layer, f.turn);
+        renderer.draw(f.source, f.width, f.height, lookOf(f.clip), aspect, time, f.layer, f.turn);
         shown[f.layer.slot] = f.clip.id;
         lastSlot = f.layer.slot;
         drew = true;
@@ -90,7 +107,7 @@
       }
       // No frame right now: the video is seeking (scrubbing, or a clip loading). Keep the last
       // frame of this clip, with its current look so edits still show, rather than black.
-      if (shown[f.layer.slot] === f.clip.id && renderer.redraw(f.clip, aspect, time, f.layer)) drew = true;
+      if (shown[f.layer.slot] === f.clip.id && renderer.redraw(lookOf(f.clip), aspect, time, f.layer)) drew = true;
     }
     if (drew) return;
     // Nothing of the clips now (a cut to a clip still loading): the last picture shown stays,
@@ -105,7 +122,7 @@
   function redrawLast(): boolean {
     for (const slot of [lastSlot, (1 - lastSlot) as 0 | 1]) {
       const clip = project.clips.find((c) => c.id === shown[slot]);
-      if (clip && renderer!.redraw(clip, aspect, player.time / 1e6, { slot })) return true;
+      if (clip && renderer!.redraw(lookOf(clip), aspect, player.time / 1e6, { slot })) return true;
     }
     return false;
   }
@@ -117,6 +134,7 @@
     void player.tick;
     void project;
     void fontsReady;
+    void cropClipId;
     overlays.images = overlayImages.map;
     untrack(() => overlayImages.want(project));
     // The fonts (~240 kB) only once there is text to draw.
@@ -132,6 +150,9 @@
 <div class="box" bind:clientWidth={boxW} bind:clientHeight={boxH}>
   <div class="frame" style:width="{fit.w}px" style:height="{fit.h}px">
     <canvas bind:this={canvas} style:width="{fit.w}px" style:height="{fit.h}px"></canvas>
+    {#if cropClip}
+      <CropHandles clip={cropClip} width={fit.w} height={fit.h} lock={cropLock} onchange={(crop, key) => oncrop(cropClip.id, crop, key)} ondone={oncropdone} />
+    {:else}
     <OverlayHandles
       {project}
       time={player.time}
@@ -148,6 +169,7 @@
       onstart={() => player.pause()}
       {guides}
     />
+    {/if}
   </div>
   {#if error}<p class="error">Preview unavailable: {error}</p>{/if}
 </div>

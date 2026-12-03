@@ -35,6 +35,9 @@
     mdiArrowLeftBold,
     mdiArrowRightBold,
     mdiCropRotate,
+    mdiCrop,
+    mdiLock,
+    mdiLockOpenVariant,
     mdiDeleteOutline,
     mdiFilmstrip,
     mdiFlipHorizontal,
@@ -72,6 +75,10 @@
     onselectoverlay = () => {},
     onaddtext = () => {},
     onaddphoto = () => {},
+    cropping = false,
+    oncropping = () => {},
+    cropLock = true,
+    oncroplock = () => {},
   }: {
     project: Project;
     selectedId: string | null;
@@ -94,6 +101,12 @@
     onaddtext?: () => void;
     /** Pick photos from Immich to put over the video at the playhead. */
     onaddphoto?: () => void;
+    /** Cropping the selected clip on the picture. */
+    cropping?: boolean;
+    oncropping?: (on: boolean) => void;
+    /** The crop on the picture keeps the video's shape. */
+    cropLock?: boolean;
+    oncroplock?: (on: boolean) => void;
   } = $props();
 
   const index = $derived(project.clips.findIndex((c) => c.id === selectedId));
@@ -289,6 +302,15 @@
       oninput={(v) => onchange(setTransform(project, clip.id, { straighten: v }), `straighten:${clip.id}`)}
     />
     <div class="label">Crop this clip</div>
+    <div class="row">
+      <button class:active={cropping} onclick={() => oncropping(!cropping)}><Icon path={mdiCrop} /><span>{cropping ? 'Done' : 'Crop on the picture'}</span></button>
+      {#if cropping}
+        <button class:active={cropLock} onclick={() => oncroplock(!cropLock)} title="The crop keeps the shape of the video format"
+          ><Icon path={cropLock ? mdiLock : mdiLockOpenVariant} /><span>Video's shape</span></button
+        >
+      {/if}
+    </div>
+    {#if cropping && clip.transform.straighten !== 0}<p class="hint">The picture shows before straightening.</p>{/if}
     <div class="chips">
       {#each ASPECTS as a (a.label)}
         <button onclick={() => onchange(setTransform(project, clip.id, { crop: cropForAspect(clip, a.value) }))}>{a.label}</button>

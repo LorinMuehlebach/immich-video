@@ -50,7 +50,7 @@ What to check:
 ## Phase 3: nicer editing
 
 - [x] Long-press and drag to reorder in the timeline (also the buttons in the Clip tab)
-- [ ] Crop handles on the preview (presets only for now)
+- [x] Crop handles on the preview ("Crop on the picture" in the Crop tab; presets too)
 - [x] Snap trims to the playhead (and the end to songs' and texts' ends), with haptics on Android
 - [ ] Filmstrip thumbnails along each clip (one thumbnail repeated for now)
 - [x] Transitions between clips: dissolve, dip to black or white (button on each cut)

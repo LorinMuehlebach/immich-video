@@ -271,7 +271,14 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
    esp. iOS: long-press callouts); ~~trim snapping~~ done (`trimTargets` in ops.ts, tested: the
    frame under the playhead as it was when the trim began, and for the end songs' and overlays'
    ends; pink line, `navigator.vibrate`. The transition button beside a selected clip moved from
-   22 to 44 px: its target covered the middle of the end handle); crop handles, snapping, filmstrip thumbnails, a music strip
+   22 to 44 px: its target covered the middle of the end handle); ~~crop handles~~ done
+   ("Crop on the picture" in the Crop tab, `ui/CropHandles.svelte` ported from immich-raw's
+   CropOverlay; `dragCrop`/`flipCrop` in render/src/geometry.ts, tested in `crop.test.ts`). While
+   cropping, the preview draws that clip with the whole frame and no straighten (`lookOf` in
+   Preview.svelte) and no overlays; "Video's shape" lock (App state, default on) keeps the
+   canvas's shape. Handles sit inside the box (at the picture's edge, outside ones were cut off
+   or under the transport). Checked headless (mouse, CDP touch, a flipped clip: the crop is in the flipped picture, as the shader mirrors after cropping); **not by hand**.
+   Open: the box isn't straightened (shows before straightening, with a hint), snapping, filmstrip thumbnails, a music strip
    on the timeline; changing a clip's speed keeps the timeline time, not the source frame.
 
 ## Pitfalls already found

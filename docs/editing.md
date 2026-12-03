@@ -65,6 +65,11 @@ The **Crop** tab works on the selected clip, except for **Video format**, which 
 - **Straighten:** ±45°. The picture zooms in just enough that no black corners show.
 - **Crop this clip:** the largest centred crop of the clip in that shape: **Original** (no crop),
   **16:9**, **9:16**, **1:1** or **4:5**.
+- **Crop on the picture:** the picture shows the whole clip with the crop as a box (before
+  straightening). Drag inside the box to move it, a handle on its corners or edges to resize it.
+  With **Video's shape** locked (the default), the box keeps the shape of the video format, so the
+  clip fills the frame; unlock it for any shape. **Done** (or Escape) shows the result again.
+  Each drag is one undo step.
 - **Video format:** the shape of the exported video. **16:9** for TVs and YouTube, **9:16** for
   phones, Reels, TikTok and Stories, **1:1** or **4:5** for feeds; **Original** is the shape of the
   anchor (after its rotation and crop). The size keeps its long edge.
