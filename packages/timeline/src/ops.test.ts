@@ -11,6 +11,7 @@ import {
   clipSpans,
   moveClip,
   reorderIndex,
+  trimTargets,
   projectDuration,
   removeClip,
   rotateQuarter,
@@ -251,5 +252,32 @@ describe('formats', () => {
     expect(setCanvasAspect(project, 1).canvas).toMatchObject({ width: 1920, height: 1920 });
     expect(setCanvasAspect(setCanvasAspect(project, 1), null).canvas).toMatchObject({ width: 1920, height: 1080 });
     expect(setCanvasAspect(project, 16 / 9)).toBe(project);
+  });
+});
+
+describe('trimTargets', () => {
+  it('offers the frame under the playhead for both edges of the video it is in', () => {
+    const { project } = sample();
+    const [a] = project.clips.map((c) => c.id);
+    expect(trimTargets(project, a!, 'start', 4 * SECOND, [])).toEqual([4 * SECOND]);
+    expect(trimTargets(project, a!, 'end', 4 * SECOND, [])).toEqual([4 * SECOND]);
+    // The playhead in another clip: nothing for the start.
+    expect(trimTargets(project, a!, 'start', 11 * SECOND, [])).toEqual([]);
+  });
+  it('lands the end on timeline marks after the clip’s start, at its speed', () => {
+    const { project } = sample();
+    const c = project.clips[2]!;
+    const start = clipSpans(project)[2]!.start;
+    const fast = setSpeed(project, c.id, 2);
+    expect(trimTargets(project, c.id, 'end', 0, [start - SECOND, start + SECOND])).toEqual([c.in + SECOND]);
+    expect(trimTargets(fast, c.id, 'end', 0, [start + SECOND])).toEqual([c.in + 2 * SECOND]);
+  });
+  it('sets a photo’s length from either edge', () => {
+    const { project } = sample();
+    const photo = project.clips[1]!;
+    const start = clipSpans(project)[1]!.start;
+    expect(trimTargets(project, photo.id, 'end', 0, [start + 2 * SECOND])).toEqual([2 * SECOND]);
+    const [t] = trimTargets(project, photo.id, 'start', 0, [start + 2 * SECOND]);
+    expect(trimClip(project, photo.id, 'start', t!).clips[1]!.out).toBe(2 * SECOND);
   });
 });

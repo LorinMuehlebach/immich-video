@@ -3,7 +3,8 @@
   // - the playhead stays in the centre; swiping the strip under it scrubs (native scrolling, so
   //   it has momentum on phones), and so does dragging it with the mouse;
   // - two fingers pinch to zoom (Ctrl/⌘ + wheel on desktop);
-  // - tap a clip to select it; drag the selected clip's handles to trim it;
+  // - tap a clip to select it; drag the selected clip's handles to trim it (they snap to the frame
+  //   under the playhead, and the end to songs' and texts' ends);
   // - press and hold a clip, then drag it sideways to move it before or after the others;
   // - tap the button on a cut to pick a transition into the next clip;
   // - above the clips, the texts and photos over the video on their own lanes: tap one to select
@@ -33,6 +34,7 @@
     overlapAfter,
     projectDuration,
     reorderIndex,
+    trimTargets,
     type Clip,
     type Edge,
     type Micros,
@@ -330,24 +332,46 @@
 
   // --- trim handles ---
 
-  let trim: { id: string; edge: Edge; startX: number; edgeTime: Micros; speed: number; pointerId: number } | null = null;
+  let trim: { id: string; edge: Edge; startX: number; edgeTime: Micros; speed: number; pointerId: number; targets: Micros[]; snapped: boolean } | null = null;
+  /** While a trimmed end sits on a song's or text's end (or the playhead): that timeline time. */
+  let trimSnap = $state<Micros | null>(null);
+
+  /** Songs' and overlays' ends: fixed on the timeline while clips are trimmed. */
+  function marks(): Micros[] {
+    const out: Micros[] = [];
+    for (const st of project.soundtracks) out.push(st.start, st.start + soundtrackLength(st));
+    for (const o of project.overlays) out.push(o.start, o.end);
+    return out;
+  }
 
   function onHandleDown(e: PointerEvent, clip: Clip, edge: Edge) {
     e.stopPropagation();
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    trim = { id: clip.id, edge, startX: e.clientX, edgeTime: edge === 'start' ? clip.in : clip.out, speed: clip.speed, pointerId: e.pointerId };
+    // The playhead as it is now: the trim moves it to the edge being dragged.
+    const targets = trimTargets(project, clip.id, edge, time, [...marks(), time]);
+    trim = { id: clip.id, edge, startX: e.clientX, edgeTime: edge === 'start' ? clip.in : clip.out, speed: clip.speed, pointerId: e.pointerId, targets, snapped: false };
   }
 
   function onHandleMove(e: PointerEvent) {
     if (!trim || e.pointerId !== trim.pointerId) return;
     // Pixels are timeline time; the clip's speed turns that into time in its source.
-    ontrim(trim.id, trim.edge, trim.edgeTime + ((e.clientX - trim.startX) / px) * trim.speed);
+    const raw = trim.edgeTime + ((e.clientX - trim.startX) / px) * trim.speed;
+    const at = snapTime(raw, trim.targets, (SNAP_PX / px) * trim.speed);
+    const snapped = at !== raw;
+    if (snapped && !trim.snapped) navigator.vibrate?.(10);
+    trim.snapped = snapped;
+    ontrim(trim.id, trim.edge, at);
+    // Where the end now is on the timeline (its start stays put); a video's start has no line.
+    const i = project.clips.findIndex((c) => c.id === trim!.id);
+    const clip = project.clips[i];
+    trimSnap = snapped && clip && (trim.edge === 'end' || clip.kind === 'image') ? spans[i]!.start + Math.round((clip.out - clip.in) / clip.speed) : null;
   }
 
   function onHandleUp(e: PointerEvent) {
     if (!trim || e.pointerId !== trim.pointerId) return;
     trim = null;
+    trimSnap = null;
     ontrimend();
   }
 
@@ -804,8 +828,8 @@
       {/each}
       {#each project.clips.slice(0, -1) as clip, i (clip.id)}
         {@const cut = spans[i]!.to}
-        <!-- Beside the selected clip's trim handle rather than on it. -->
-        {@const shift = clip.id === selectedId ? 22 : project.clips[i + 1]!.id === selectedId ? -22 : 0}
+        <!-- Beside the selected clip's trim handle (22 px) rather than on it: its 44 px target clear of the handle. -->
+        {@const shift = clip.id === selectedId ? 44 : project.clips[i + 1]!.id === selectedId ? -44 : 0}
         {@const overlap = overlapAfter(project, i)}
         {#if overlap > 0}
           <div class="overlap" style:left="{pad + (cut - overlap / 2) * px}px" style:width="{overlap * px}px" style:top="{CLIP_TOP}px" style:height="{HEIGHT}px" aria-hidden="true"></div>
@@ -831,6 +855,9 @@
         </button>
       {/each}
 
+      {#if trimSnap !== null}
+        <div class="snapline" style:left="{pad + trimSnap * px}px" aria-hidden="true"></div>
+      {/if}
       {#if reorder && dropAt !== null}
         {@const clip = project.clips.find((c) => c.id === reorder!.id)}
         <div class="drop" style:left="{pad + dropAt * px}px" style:top="{CLIP_TOP - 4}px" style:height="{HEIGHT + 8}px" aria-hidden="true"></div>
@@ -1067,6 +1094,16 @@
     background-repeat: no-repeat;
     background-size: cover;
     background-position: center;
+  }
+  /* A trimmed end sitting on a song's or text's end, or the playhead: across the whole timeline. */
+  .snapline {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: #ff2d92;
+    z-index: 6;
+    pointer-events: none;
   }
   .clip.lifted {
     opacity: 0.35;

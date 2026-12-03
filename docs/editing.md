@@ -24,7 +24,9 @@ Audio) work on it.
 - **Split:** put the playhead where the cut should be and press the scissors (or `S`). When a song
   is selected, the scissors split the song instead; on the Text tab, the selected text or photo.
 - **Trim:** drag the handles at the ends of the selected clip. The picture shows the frame at the
-  edge you are dragging. Trims land on whole frames.
+  edge you are dragging. Trims land on whole frames. They snap to the frame that was under the
+  playhead (move the playhead to where the clip should start or end first), and the end also to
+  where songs and texts start and end: a pink line shows it, and Android phones buzz briefly.
 - **Reorder:** press and hold a clip until it lifts (a short buzz on Android), then drag it
   sideways; a blue line shows where it will go. Near the edge of the timeline it scrolls. The ◀
   and ▶ arrows in the **Clip** tab also move the selected clip one place.

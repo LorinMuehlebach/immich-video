@@ -268,7 +268,10 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
    with the mouse, then drag; `reorderIndex` in ops.ts, tested; ghost under the finger, drop
    line, edge scrolling, `navigator.vibrate`; touchmove is prevented while lifted so the strip
    doesn't scroll; checked headless with the mouse and CDP touch, **not on a real phone yet**,
-   esp. iOS: long-press callouts), crop handles, snapping, filmstrip thumbnails, a music strip
+   esp. iOS: long-press callouts); ~~trim snapping~~ done (`trimTargets` in ops.ts, tested: the
+   frame under the playhead as it was when the trim began, and for the end songs' and overlays'
+   ends; pink line, `navigator.vibrate`. The transition button beside a selected clip moved from
+   22 to 44 px: its target covered the middle of the end handle); crop handles, snapping, filmstrip thumbnails, a music strip
    on the timeline; changing a clip's speed keeps the timeline time, not the source frame.
 
 ## Pitfalls already found
