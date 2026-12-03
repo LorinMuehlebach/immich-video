@@ -23,6 +23,17 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ### Latest changes
 
+- **Export progress as a notification in an installed web app** (`display-mode` standalone,
+  fullscreen, minimal-ui or window-controls-overlay, or iOS `navigator.standalone`):
+  `lib/export-notice.ts` asks for permission on the Export click and shows a text bar
+  ("████░░…", percent, stage) through the editor's own service worker
+  (`apps/editor/public/notify-sw.js`, scope `/immich-video/`, no fetch handler; a tap focuses the
+  editor). One tag, so each update replaces the last silently (at most once a second); at the end
+  "Export done" or "Export failed", cleared on cancel. Web notifications have no real progress
+  bar. Checked headless: the worker registers with that scope. The headless shell grants no
+  notification permission and can't emulate `display-mode`, so the notification itself is
+  **not seen yet**: try it in Immich installed on a phone and on a desktop.
+
 - **Portrait phone videos in Firefox:** Firefox uploads a `<video>` to WebGL as stored, without
   the file's rotation (while `videoWidth/Height` are upright), so iPhone portrait videos came out
   sideways and squeezed in the preview whenever Immich served the original (rotation tag kept).

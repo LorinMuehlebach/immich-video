@@ -29,6 +29,7 @@
   import { download, renderFilename, saveRender, type SaveStep } from '../render.ts';
   import Icon from './Icon.svelte';
   import { lutLibrary } from '../luts.svelte.ts';
+  import { exportNotice, type ExportNotice } from '../export-notice.ts';
 
   let {
     project,
@@ -70,6 +71,8 @@
   ]);
   let target = $state<'immich' | 'download'>('immich');
   let controller: AbortController | null = null;
+  /** The progress in a notification, in an installed web app. */
+  let notice: ExportNotice | null = null;
 
   // The settings last used on this device (a convenience: missing in private windows is fine).
   const SETTINGS_KEY = 'immich-video.export-settings';
@@ -169,6 +172,9 @@
     document.title = titleText && (status.kind === 'running' || !seen) ? `${titleText} · ${pageTitle}` : pageTitle;
   });
   $effect(() => () => (document.title = pageTitle));
+  $effect(() => {
+    if (status.kind === 'running') notice?.progress(status.fraction, status.label);
+  });
 
   // The screen wake lock ends whenever the page is hidden: ask again when it is back.
   let wakeLock: WakeLockSentinel | null = null;
@@ -187,6 +193,8 @@
   async function start(chosen: ExportSettings) {
     controller = new AbortController();
     const signal = controller.signal;
+    // First, while the click still counts: asking for the notification permission needs it.
+    const shown = (notice = exportNotice());
     status = { kind: 'running', fraction: 0, label: STAGES.opening };
     // Keep the screen on: phones stop the page (and the export) when it locks.
     await keepAwake();
@@ -226,6 +234,7 @@
         // The browser copies the file to Downloads from the stored one: free it a minute later.
         setTimeout(() => void release(), 60_000);
         status = { kind: 'done', assetId: null };
+        shown.done('The video is in your downloads.');
         return;
       }
       const id = await saveRender(
@@ -235,11 +244,18 @@
         (w) => (warnings = [...warnings, w]),
       ).finally(() => release());
       status = { kind: 'done', assetId: id };
+      shown.done('The video is saved in Immich.');
       onsaved(id);
     } catch (e) {
-      if (e instanceof DOMException && e.name === 'AbortError') status = { kind: 'ready' };
-      else status = { kind: 'error', message: e instanceof Error ? e.message : String(e) };
+      if (e instanceof DOMException && e.name === 'AbortError') {
+        status = { kind: 'ready' };
+        shown.clear();
+      } else {
+        status = { kind: 'error', message: e instanceof Error ? e.message : String(e) };
+        shown.failed(status.message);
+      }
     } finally {
+      notice = null;
       void wakeLock?.release().catch(() => {});
       wakeLock = null;
       controller = null;
