@@ -35,6 +35,7 @@
     projectDuration,
     reorderIndex,
     trimTargets,
+    filmTiles,
     type Clip,
     type Edge,
     type Micros,
@@ -58,6 +59,7 @@
   } from '@mdi/js';
   import { thumbnailUrl } from '../api.ts';
   import { PEAKS_PER_SECOND } from '../music.svelte.ts';
+  import { filmstrip } from '../filmstrip.svelte.ts';
   import Icon from './Icon.svelte';
   import Slider from './Slider.svelte';
 
@@ -377,6 +379,42 @@
     trimSnap = null;
     ontrimend();
   }
+
+  // --- filmstrip: frames along each video clip ---
+
+  /** A tile's length on the timeline: one frame of the clip at the strip's height. */
+  function tileLength(clip: Clip): Micros {
+    const turned = clip.transform.rotate === 90 || clip.transform.rotate === 270;
+    const aspect = turned ? clip.source.height / clip.source.width : clip.source.width / clip.source.height;
+    const tilePx = Math.min(160, Math.max(36, HEIGHT * (aspect > 0 ? aspect : 16 / 9)));
+    return Math.max(1, Math.round(tilePx / px));
+  }
+
+  /** The part of the timeline worth tiles: the view and half of it on each side, moving in half-view steps. */
+  const viewStep = $derived(viewW > 0 && px > 0 ? Math.floor((time * px) / (viewW / 2)) : 0);
+  const tileRange = $derived.by(() => {
+    const half = viewW / 2 / Math.max(px, 1e-12);
+    const centre = (viewStep * viewW) / 2 / Math.max(px, 1e-12);
+    return { from: centre - 3 * half, to: centre + 4 * half };
+  });
+  const tiles = $derived(
+    pxPerS > 0 ? project.clips.map((c, i) => (c.kind === 'video' ? filmTiles(project, i, tileLength(c), tileRange.from, tileRange.to) : [])) : [],
+  );
+
+  $effect(() => {
+    filmstrip.paused = playing;
+  });
+
+  // Ask for the frames in range (the latest asked are decoded first).
+  $effect(() => {
+    const wanted: { assetId: string; t: Micros }[] = [];
+    tiles.forEach((list, i) => {
+      const clip = project.clips[i];
+      if (!clip || missing.has(clip.assetId)) return;
+      for (const t of list) wanted.push({ assetId: clip.assetId, t: t.source });
+    });
+    filmstrip.view(wanted);
+  });
 
   // --- reorder: press and hold a clip, then drag it ---
 
@@ -802,6 +840,16 @@
           onpointercancel={onClipUp}
           oncontextmenu={(e) => (press || reorder) && e.preventDefault()}
         >
+          {#if tiles[i]?.length && !missing.has(clip.assetId)}
+            <div class="film" aria-hidden="true">
+              {#each tiles[i]! as tile (tile.start)}
+                {@const url = filmstrip.url(clip.assetId, tile.source)}
+                {#if url}
+                  <div class="tile" style:left="{(tile.start - spans[i]!.from) * px}px" style:width="{tile.length * px}px" style:background-image="url({url})"></div>
+                {/if}
+              {/each}
+            </div>
+          {/if}
           {#if missing.has(clip.assetId)}
             <span class="gone" title="This file isn’t in Immich any more"><Icon path={mdiAlertOutline} size={16} /></span>
           {/if}
@@ -1113,6 +1161,22 @@
     z-index: 6;
     pointer-events: none;
   }
+  /* Frames along a video clip, over its Immich thumbnail (shown until they are in). */
+  .film {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .tile {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background-size: cover;
+    background-position: center;
+    box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.35);
+  }
   /* A clip whose file is gone from Immich (no thumbnail either). */
   .clip.missing {
     background: repeating-linear-gradient(135deg, #3a2a10 0 6px, #2a2010 6px 12px);
@@ -1156,10 +1220,17 @@
     pointer-events: none;
   }
   .clip.selected {
-    box-shadow:
-      inset 0 0 0 3px var(--accent),
-      0 0 0 1px #000;
+    box-shadow: 0 0 0 1px #000;
     z-index: 1;
+  }
+  /* The selection outline, over the filmstrip's frames. */
+  .clip.selected::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 3px var(--accent);
+    pointer-events: none;
   }
   .badge {
     position: absolute;

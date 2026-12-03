@@ -288,8 +288,19 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
      with "Remove" (`removeMissing` in timeline/src/missing.ts, tested: never removes every clip),
      striped clips and photo bars on the timeline, Export refuses until the clips are gone.
      Checked with the stored project mocked to hold a clip and a sticker of a non-existent asset.
-   - **Still open:** filmstrip thumbnails along each clip; changing a clip's speed keeps the
-     timeline time, not the source frame.
+   - **Filmstrip:** `filmTiles` (timeline/src/filmstrip.ts, tested) lays tiles along each video
+     clip; `Filmstrip` (apps/editor/src/lib/filmstrip.svelte.ts) decodes them from the playback
+     copy, `filmstrip-reader.ts` (lazy chunk, 2 kB + Mediabunny's shared chunk). Mediabunny finds
+     the packets; our own VideoDecoder decodes exactly those (CanvasSink decoded ahead and read
+     ~10× the bytes). Pass 1 key frames (one packet each); pass 2 exact frames only where tiles
+     in range would repeat a key frame, at most 4 MB of packets past the key (sizes checked with
+     `metadataOnly` first). Range requests capped at 1 MiB (`chunkedFetch`: Mediabunny asks
+     `bytes=N-` and aborts, but a fast server has sent much more by then). Key times are rounded
+     to µs: `SLACK` in the reader, or `getKeyPacket` lands on the previous key and decodes a whole
+     GOP. Measured on the 2-min 720p test copy (12.5 Mbit/s, key frames 8 s apart): ~10 MB for
+     the overview, ~20 MB after zooming in (was 1.1 GB with CanvasSink). Paused while playing.
+     Not yet tried: rotated phone videos (drawn with `track.rotation`), phones.
+   - **Still open:** changing a clip's speed keeps the timeline time, not the source frame.
 
 ## Pitfalls already found
 

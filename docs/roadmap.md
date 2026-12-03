@@ -52,7 +52,7 @@ What to check:
 - [x] Long-press and drag to reorder in the timeline (also the buttons in the Clip tab)
 - [x] Crop handles on the preview ("Crop on the picture" in the Crop tab; presets too)
 - [x] Snap trims to the playhead (and the end to songs' and texts' ends), with haptics on Android
-- [ ] Filmstrip thumbnails along each clip (one thumbnail repeated for now)
+- [x] Filmstrip thumbnails along each clip
 - [x] Transitions between clips: dissolve, dip to black or white (button on each cut)
 - [x] Find a missing clip (asset deleted or in the trash) and offer to remove it
 
