@@ -88,6 +88,7 @@
     onoverlaytrim,
     onaddtext,
     onmoveclip,
+    missing = new Set(),
   }: {
     project: Project;
     time: Micros;
@@ -127,6 +128,8 @@
     onaddtext: () => void;
     /** A clip was dragged to position `toIndex` (moveClip's). */
     onmoveclip: (id: string, toIndex: number) => void;
+    /** Assets gone from Immich: their clips are marked. */
+    missing?: ReadonlySet<string>;
   } = $props();
 
   type Fade = 'fadeIn' | 'fadeOut';
@@ -727,6 +730,7 @@
           class="overlay"
           class:selected
           class:image={o.kind === 'image'}
+          class:missing={o.kind === 'image' && missing.has(o.assetId)}
           class:moving={soundDrag?.kind === 'move' && soundDrag.id === o.id}
           style:left="{pad + o.start * px}px"
           style:width="{Math.max(2, (o.end - o.start) * px)}px"
@@ -753,7 +757,7 @@
             <div class="past" style:left="{shown * px}px"></div>
           {/if}
           <span class="overlay-name">
-            <Icon path={o.kind === 'text' ? mdiFormatText : mdiImageOutline} size={12} />
+            <Icon path={o.kind === 'text' ? mdiFormatText : missing.has(o.assetId) ? mdiAlertOutline : mdiImageOutline} size={12} />
             {#if o.kind === 'text'}{o.text.split('\n')[0]}{/if}
           </span>
           {#if selected}
@@ -781,6 +785,7 @@
           class:selected
           class:image={clip.kind === 'image'}
           class:lifted={reorder?.id === clip.id}
+          class:missing={missing.has(clip.assetId)}
           style:left="{pad + spans[i]!.from * px}px"
           style:width="{Math.max(2, (spans[i]!.to - spans[i]!.from) * px)}px"
           style:top="{CLIP_TOP}px"
@@ -797,6 +802,9 @@
           onpointercancel={onClipUp}
           oncontextmenu={(e) => (press || reorder) && e.preventDefault()}
         >
+          {#if missing.has(clip.assetId)}
+            <span class="gone" title="This file isn’t in Immich any more"><Icon path={mdiAlertOutline} size={16} /></span>
+          {/if}
           {#if (clip.audio.muted && clip.kind === 'video') || clip.speed !== 1}
             <span class="badge">{[clip.speed !== 1 ? `${clip.speed}×` : '', clip.audio.muted && clip.kind === 'video' ? 'muted' : ''].filter(Boolean).join(' · ')}</span>
           {/if}
@@ -1103,6 +1111,19 @@
     width: 1px;
     background: #ff2d92;
     z-index: 6;
+    pointer-events: none;
+  }
+  /* A clip whose file is gone from Immich (no thumbnail either). */
+  .clip.missing {
+    background: repeating-linear-gradient(135deg, #3a2a10 0 6px, #2a2010 6px 12px);
+  }
+  .gone {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffcf70;
     pointer-events: none;
   }
   .clip.lifted {
@@ -1424,6 +1445,9 @@
   }
   .overlay.image {
     background-color: #2d2d2d;
+  }
+  .overlay.missing {
+    background: repeating-linear-gradient(135deg, #3a2a10 0 6px, #2a2010 6px 12px);
   }
   .overlay.selected {
     box-shadow:

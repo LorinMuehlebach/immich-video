@@ -264,22 +264,32 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
      decodable original not measured yet** (try a 4K H.264 with Immich's transcode policy "all");
    - remember a failed hardware decoder per browser; encode speed test in `?probe`.
 3. **Phase 1 device tests** (`docs/roadmap.md`): `?probe` on an iPhone over HTTPS, cuts on iOS.
-4. **Phase 3 UX:** ~~drag-to-reorder~~ done (press and hold a clip 450 ms with a finger, 300 ms
-   with the mouse, then drag; `reorderIndex` in ops.ts, tested; ghost under the finger, drop
-   line, edge scrolling, `navigator.vibrate`; touchmove is prevented while lifted so the strip
-   doesn't scroll; checked headless with the mouse and CDP touch, **not on a real phone yet**,
-   esp. iOS: long-press callouts); ~~trim snapping~~ done (`trimTargets` in ops.ts, tested: the
-   frame under the playhead as it was when the trim began, and for the end songs' and overlays'
-   ends; pink line, `navigator.vibrate`. The transition button beside a selected clip moved from
-   22 to 44 px: its target covered the middle of the end handle); ~~crop handles~~ done
-   ("Crop on the picture" in the Crop tab, `ui/CropHandles.svelte` ported from immich-raw's
-   CropOverlay; `dragCrop`/`flipCrop` in render/src/geometry.ts, tested in `crop.test.ts`). While
-   cropping, the preview draws that clip with the whole frame and no straighten (`lookOf` in
-   Preview.svelte) and no overlays; "Video's shape" lock (App state, default on) keeps the
-   canvas's shape. Handles sit inside the box (at the picture's edge, outside ones were cut off
-   or under the transport). Checked headless (mouse, CDP touch, a flipped clip: the crop is in the flipped picture, as the shader mirrors after cropping); **not by hand**.
-   Open: the box isn't straightened (shows before straightening, with a hint), snapping, filmstrip thumbnails, a music strip
-   on the timeline; changing a clip's speed keeps the timeline time, not the source frame.
+4. **Phase 3 UX.** Done, all checked headless (mouse and CDP touch), **none by hand or on a real
+   phone yet**:
+   - **Drag to reorder:** press and hold a clip (450 ms finger, 300 ms mouse), then drag;
+     `reorderIndex` in ops.ts (tested); ghost under the finger, drop line, edge scrolling,
+     `navigator.vibrate`; touchmove is prevented while lifted so the strip doesn't scroll. Check
+     iOS long-press callouts.
+   - **Trim snapping:** `trimTargets` in ops.ts (tested): the frame under the playhead as it was
+     when the trim began, and for the end songs' and overlays' ends; pink line, vibrate. The
+     transition button beside a selected clip moved from 22 to 44 px: its target covered the
+     middle of the end handle.
+   - **Crop handles:** "Crop on the picture" in the Crop tab, `ui/CropHandles.svelte` (ported from
+     immich-raw's CropOverlay), `dragCrop` in render/src/geometry.ts (tested in `crop.test.ts`).
+     While cropping, the preview draws that clip with the whole frame and no straighten (`lookOf`
+     in Preview.svelte) and no overlays; "Video's shape" (App state, default on) keeps the canvas's
+     shape. Handles sit inside the box (at the picture's edge, outside ones were cut off or under
+     the transport). The crop is in the flipped picture (the shader mirrors after cropping), so it
+     maps straight onto the view; checked with a flipped clip. Open: the box isn't straightened
+     (the view shows the picture before straightening, with a hint).
+   - **Missing clips:** `open()` checks the project's assets (`projectAssetIds` in stored.ts, now
+     with photo overlays; `goneAssets`/`assetGone` in api.ts: Immich answers 400 for a deleted
+     asset; 403/404 or `isTrashed` count too, network errors don't). `Opened.missing`; a banner
+     with "Remove" (`removeMissing` in timeline/src/missing.ts, tested: never removes every clip),
+     striped clips and photo bars on the timeline, Export refuses until the clips are gone.
+     Checked with the stored project mocked to hold a clip and a sticker of a non-existent asset.
+   - **Still open:** filmstrip thumbnails along each clip; changing a clip's speed keeps the
+     timeline time, not the source frame.
 
 ## Pitfalls already found
 

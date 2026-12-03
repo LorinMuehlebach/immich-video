@@ -77,6 +77,14 @@ The **Crop** tab works on the selected clip, except for **Video format**, which 
 A clip whose shape differs from the video's format is shown whole, with black bars. To fill the
 frame instead, crop the clip to the same shape as the format.
 
+## Clips whose file is gone
+
+When a project opens, the editor checks that every video and photo it uses is still in Immich. If
+one was deleted or moved to the trash, a yellow bar at the top says so, its clips are striped on
+the timeline, and the export waits until they're gone: **Remove** takes those clips and photos
+out of the project (one undo step). A video restored from Immich's trash comes back on the next
+open. If every clip's file is gone, add other clips first.
+
 ## Undo, redo and saving
 
 Every change can be undone: the arrows at the top, Ctrl+Z / ⌘Z to undo, Ctrl+Shift+Z or Ctrl+Y to

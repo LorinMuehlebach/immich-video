@@ -8,6 +8,9 @@
     locate,
     newClip,
     removeClip,
+    missingClips,
+    missingOverlayCount,
+    removeMissing,
     moveClip,
     snapToFrame,
     setAllTransitions,
@@ -41,7 +44,7 @@
     SECOND,
   } from '@immich-video/timeline';
   import { untrack } from 'svelte';
-  import { mdiClose, mdiContentSave, mdiContentSaveCheck, mdiExport, mdiPause, mdiPlay, mdiPlus, mdiRedo, mdiScissorsCutting, mdiStepBackward, mdiStepForward, mdiUndo } from '@mdi/js';
+  import { mdiAlertOutline, mdiClose, mdiContentSave, mdiContentSaveCheck, mdiExport, mdiPause, mdiPlay, mdiPlus, mdiRedo, mdiScissorsCutting, mdiStepBackward, mdiStepForward, mdiUndo } from '@mdi/js';
   import { saveProject, type AssetInfo } from './lib/api.ts';
   import { History } from './lib/history.svelte.ts';
   import { newId } from './lib/id.ts';
@@ -66,6 +69,8 @@
   /** The overlay the Text tab edits. */
   let selectedOverlayId = $state<string | null>(null);
   let adding = $state(false);
+  /** Assets of the project that are gone from Immich (found when it opened). */
+  let missing = $state<ReadonlySet<string>>(new Set());
   /** Cropping the selected clip on the picture (Crop tab). */
   let cropping = $state(false);
   /** The crop on the picture keeps the video's shape. */
@@ -80,6 +85,7 @@
   open(params).then(
     (o) => {
       opened = o;
+      missing = o.missing;
       const h = new History(o.project, o.saved);
       history = h;
       player = new Player(() => h.current);
@@ -102,6 +108,17 @@
   }
 
   const project = $derived(history?.current ?? null);
+
+  const missingClipCount = $derived(project ? missingClips(project, missing).length : 0);
+  const missingPhotoCount = $derived(project ? missingOverlayCount(project, missing) : 0);
+  /** Every clip is missing: they can't all be removed (a project needs one). */
+  const allClipsMissing = $derived(!!project && missingClipCount === project.clips.length);
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const missingText = $derived(
+    [missingClipCount ? plural(missingClipCount, 'clip', 'clips') : '', missingPhotoCount ? plural(missingPhotoCount, 'photo over the video', 'photos over the video') : '']
+      .filter(Boolean)
+      .join(' and '),
+  );
 
   // The player re-reads the project after every edit, undo and redo.
   // Only the project is a dependency (refresh reads the playhead, which changes every frame).
@@ -198,6 +215,15 @@
     void selectedId;
     if (untrack(() => cropping)) untrack(() => startCropping(true));
   });
+
+  function startExport() {
+    player?.pause();
+    if (missingClipCount) {
+      flash('Remove the clips whose files are gone first (see above).');
+      return;
+    }
+    exporting = true;
+  }
 
   function addText() {
     if (!project) return;
@@ -387,11 +413,22 @@
         <Icon path={history.dirty ? mdiContentSave : mdiContentSaveCheck} />
         <span>{saving ? 'Saving…' : history.dirty ? 'Save' : 'Saved'}</span>
       </button>
-      <button class="primary" onclick={() => { player?.pause(); exporting = true; }} aria-label="Export" title="Export the video">
+      <button class="primary" onclick={startExport} aria-label="Export" title="Export the video">
         <Icon path={mdiExport} /><span class="wide">Export</span>
       </button>
     </header>
 
+    {#if missingText}
+      <div class="missing" role="alert">
+        <Icon path={mdiAlertOutline} size={20} />
+        <span
+          >{missingText} {missingClipCount + missingPhotoCount === 1 ? 'uses a file' : 'use files'} that {missingClipCount + missingPhotoCount === 1
+            ? 'isn’t'
+            : 'aren’t'} in Immich any more (deleted, or in the trash).{allClipsMissing ? ' Add other clips before removing them.' : ''}</span
+        >
+        <button disabled={allClipsMissing && !missingPhotoCount} onclick={() => project && commit(removeMissing(project, missing))}>Remove</button>
+      </div>
+    {/if}
     <main class="stage">
       <Preview
         {player}
@@ -456,6 +493,7 @@
           onoverlaymove={(id, start) => project && commit(moveOverlay(project, id, start), `omove:${id}`)}
           onoverlaytrim={(id, edge, t) => project && commit(trimOverlay(project, id, edge, t), `otrim:${id}:${edge}`)}
           onaddtext={addText}
+          {missing}
           onmoveclip={(id, to) => {
             if (!project) return;
             commit(moveClip(project, id, to));
@@ -562,9 +600,10 @@
     .editor {
       display: grid;
       grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 420px);
-      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
       grid-template-areas:
         'top top'
+        'warn warn'
         'stage side'
         'tl side';
     }
@@ -650,6 +689,28 @@
     justify-content: center;
     padding: 24px;
     text-align: center;
+  }
+  .missing {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    font-size: 13px;
+    background: #4a3a10;
+    color: #ffe2a8;
+  }
+  .missing span {
+    flex: 1;
+  }
+  .missing button {
+    min-height: 32px;
+    padding: 4px 12px;
+    font-size: 13px;
+  }
+  @media (min-width: 900px) and (orientation: landscape) {
+    .missing {
+      grid-area: warn;
+    }
   }
   .toast {
     position: fixed;
