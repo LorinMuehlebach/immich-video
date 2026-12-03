@@ -49,7 +49,7 @@ What to check:
 
 ## Phase 3: nicer editing
 
-- [ ] Long-press and drag to reorder in the timeline (buttons only for now)
+- [x] Long-press and drag to reorder in the timeline (also the buttons in the Clip tab)
 - [ ] Crop handles on the preview (presets only for now)
 - [ ] Snap trims to the playhead and to other cuts, with haptics on Android
 - [ ] Filmstrip thumbnails along each clip (one thumbnail repeated for now)

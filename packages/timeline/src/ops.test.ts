@@ -8,7 +8,9 @@ import {
   cutPoints,
   insertClip,
   locate,
+  clipSpans,
   moveClip,
+  reorderIndex,
   projectDuration,
   removeClip,
   rotateQuarter,
@@ -197,6 +199,17 @@ describe('reordering', () => {
     expect(moveClip(project, a!, 0)).toBe(project);
     expect(removeClip(project, b!).clips.map((x) => x.id)).toEqual([a, c]);
     expect(removeClip(project, 'nope')).toBe(project);
+  });
+  it('finds where a dragged clip goes from the middles of the others', () => {
+    const { project } = sample();
+    const ids = project.clips.map((c) => c.id);
+    const mid = clipSpans(project).map((s) => (s.from + s.to) / 2);
+    expect(reorderIndex(project, ids[2]!, 0)).toBe(0);
+    expect(reorderIndex(project, ids[2]!, mid[0]! + 1)).toBe(1);
+    expect(reorderIndex(project, ids[0]!, mid[1]! - 1)).toBe(0);
+    expect(reorderIndex(project, ids[0]!, mid[1]! + 1)).toBe(1);
+    expect(reorderIndex(project, ids[0]!, mid[2]! + 1)).toBe(2);
+    expect(moveClip(project, ids[0]!, reorderIndex(project, ids[0]!, mid[2]! + 1)).clips.map((c) => c.id)).toEqual([ids[1], ids[2], ids[0]]);
   });
 });
 

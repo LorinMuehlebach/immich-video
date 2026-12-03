@@ -4,6 +4,7 @@
   //   it has momentum on phones), and so does dragging it with the mouse;
   // - two fingers pinch to zoom (Ctrl/⌘ + wheel on desktop);
   // - tap a clip to select it; drag the selected clip's handles to trim it;
+  // - press and hold a clip, then drag it sideways to move it before or after the others;
   // - tap the button on a cut to pick a transition into the next clip;
   // - above the clips, the texts and photos over the video on their own lanes: tap one to select
   //   it (the Text tab), drag the selected one to move it, drag its ends to trim it (both snap);
@@ -31,6 +32,7 @@
     MIN_TRANSITION,
     overlapAfter,
     projectDuration,
+    reorderIndex,
     type Clip,
     type Edge,
     type Micros,
@@ -83,6 +85,7 @@
     onoverlaymove,
     onoverlaytrim,
     onaddtext,
+    onmoveclip,
   }: {
     project: Project;
     time: Micros;
@@ -120,6 +123,8 @@
     /** An overlay's edge was dragged to timeline time `t`. */
     onoverlaytrim: (id: string, edge: Edge, t: Micros) => void;
     onaddtext: () => void;
+    /** A clip was dragged to position `toIndex` (moveClip's). */
+    onmoveclip: (id: string, toIndex: number) => void;
   } = $props();
 
   type Fade = 'fadeIn' | 'fadeOut';
@@ -278,6 +283,10 @@
   }
 
   function onTouchMove(e: TouchEvent) {
+    if (reorder) {
+      e.preventDefault(); // the finger moves the clip, not the timeline
+      return;
+    }
     if (!pinch || e.touches.length !== 2) return;
     e.preventDefault();
     zoomTo(pinch.pxPerS * (touchDist(e) / pinch.dist));
@@ -341,6 +350,104 @@
     trim = null;
     ontrimend();
   }
+
+  // --- reorder: press and hold a clip, then drag it ---
+
+  /** How long a press must last before the clip lifts (a finger, the mouse). */
+  const HOLD_MS = { touch: 450, mouse: 300 };
+  /** Moving further than this before then is a swipe or a scrub, not a hold. */
+  const HOLD_SLOP = 8;
+  /** Within this of the timeline's edge, a lifted clip scrolls the timeline. */
+  const EDGE_PX = 48;
+
+  let track: HTMLDivElement;
+  let press: { id: string; pointerId: number; x: number; y: number; el: HTMLElement; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** A lifted clip: the pointer's viewport x, where it is on the track, where the clip would go. */
+  let reorder = $state<{ id: string; pointerId: number; x: number; left: number; to: number } | null>(null);
+  let edgeFrame = 0;
+
+  /** Timeline time under viewport x. */
+  const timeAtX = (x: number): Micros => (x - track.getBoundingClientRect().left - pad) / px;
+
+  function onClipDown(e: PointerEvent, clip: Clip) {
+    if (project.clips.length < 2 || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    cancelPress();
+    const el = e.currentTarget as HTMLElement;
+    const ms = e.pointerType === 'mouse' ? HOLD_MS.mouse : HOLD_MS.touch;
+    press = { id: clip.id, pointerId: e.pointerId, x: e.clientX, y: e.clientY, el, timer: setTimeout(lift, ms) };
+  }
+
+  function lift() {
+    const p = press;
+    press = null;
+    if (!p) return;
+    try {
+      p.el.setPointerCapture(p.pointerId);
+    } catch {
+      return; // the pointer is gone
+    }
+    drag = null; // a mouse hold isn't a scrub
+    menu = null;
+    navigator.vibrate?.(15);
+    reorder = { id: p.id, pointerId: p.pointerId, x: p.x, left: 0, to: 0 };
+    follow();
+    edgeFrame = requestAnimationFrame(edgeScroll);
+  }
+
+  function cancelPress() {
+    if (press) clearTimeout(press.timer);
+    press = null;
+  }
+
+  function onClipMove(e: PointerEvent) {
+    if (press && e.pointerId === press.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > HOLD_SLOP) cancelPress();
+    if (!reorder || e.pointerId !== reorder.pointerId) return;
+    e.preventDefault();
+    reorder.x = e.clientX;
+    follow();
+  }
+
+  function onClipUp(e: PointerEvent) {
+    if (press && e.pointerId === press.pointerId) cancelPress();
+    const r = reorder;
+    if (!r || e.pointerId !== r.pointerId) return;
+    reorder = null;
+    cancelAnimationFrame(edgeFrame);
+    if (e.type === 'pointerup') onmoveclip(r.id, r.to);
+    // The click that ends the drag doesn't select the clip under it.
+    const swallow = (c: MouseEvent) => c.stopPropagation();
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+  }
+
+  /** Puts the lifted clip under the pointer and works out where it would go. */
+  function follow() {
+    if (!reorder) return;
+    reorder.left = reorder.x - track.getBoundingClientRect().left;
+    reorder.to = reorderIndex(project, reorder.id, timeAtX(reorder.x));
+  }
+
+  /** While a clip is lifted near an edge of the timeline, scroll that way (faster nearer the edge). */
+  function edgeScroll() {
+    if (!reorder) return;
+    const box = scroller.getBoundingClientRect();
+    const into = reorder.x < box.left + EDGE_PX ? reorder.x - box.left - EDGE_PX : reorder.x > box.right - EDGE_PX ? reorder.x - box.right + EDGE_PX : 0;
+    if (into !== 0) {
+      startUserScroll();
+      scroller.scrollLeft += Math.max(-EDGE_PX, Math.min(EDGE_PX, into)) / 3;
+      follow();
+      releaseSoon();
+    }
+    edgeFrame = requestAnimationFrame(edgeScroll);
+  }
+
+  /** Where the lifted clip would go: the cut before the `to`-th of the other clips, or the end. */
+  const dropAt = $derived.by((): Micros | null => {
+    if (!reorder) return null;
+    const others = spans.filter((_, i) => project.clips[i]!.id !== reorder!.id);
+    if (!others.length) return null;
+    return reorder.to < others.length ? others[reorder.to]!.from : others[others.length - 1]!.to;
+  });
 
   // --- songs: move, trim, fades ---
 
@@ -577,7 +684,7 @@
     class:dragging={drag?.moved}
     onpointerdown={onMouseDown}
   >
-    <div class="track" style:width="{duration * px + viewW}px" style:height="{trackHeight}px">
+    <div class="track" bind:this={track} style:width="{duration * px + viewW}px" style:height="{trackHeight}px">
       <div class="ruler">
         {#each ticks as tick (tick.left)}
           <span class="tick" style:left="{pad + tick.left}px">{tick.label}</span>
@@ -649,6 +756,7 @@
           class="clip"
           class:selected
           class:image={clip.kind === 'image'}
+          class:lifted={reorder?.id === clip.id}
           style:left="{pad + spans[i]!.from * px}px"
           style:width="{Math.max(2, (spans[i]!.to - spans[i]!.from) * px)}px"
           style:top="{CLIP_TOP}px"
@@ -659,6 +767,11 @@
           aria-label="{clip.kind === 'image' ? 'Photo' : 'Video'} clip {i + 1}"
           onclick={() => onselect(clip.id)}
           onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && onselect(clip.id)}
+          onpointerdown={(e) => onClipDown(e, clip)}
+          onpointermove={onClipMove}
+          onpointerup={onClipUp}
+          onpointercancel={onClipUp}
+          oncontextmenu={(e) => (press || reorder) && e.preventDefault()}
         >
           {#if (clip.audio.muted && clip.kind === 'video') || clip.speed !== 1}
             <span class="badge">{[clip.speed !== 1 ? `${clip.speed}×` : '', clip.audio.muted && clip.kind === 'video' ? 'muted' : ''].filter(Boolean).join(' · ')}</span>
@@ -717,6 +830,21 @@
           </span>
         </button>
       {/each}
+
+      {#if reorder && dropAt !== null}
+        {@const clip = project.clips.find((c) => c.id === reorder!.id)}
+        <div class="drop" style:left="{pad + dropAt * px}px" style:top="{CLIP_TOP - 4}px" style:height="{HEIGHT + 8}px" aria-hidden="true"></div>
+        {#if clip}
+          <div
+            class="ghost"
+            style:left="{reorder.left}px"
+            style:top="{CLIP_TOP - 8}px"
+            style:height="{HEIGHT}px"
+            style:background-image="url({thumbnailUrl(clip.assetId)})"
+            aria-hidden="true"
+          ></div>
+        {/if}
+      {/if}
 
       <!-- Each clip's own sound, under it. -->
       {#each project.clips as clip, i (clip.id)}
@@ -939,6 +1067,35 @@
     background-repeat: no-repeat;
     background-size: cover;
     background-position: center;
+  }
+  .clip.lifted {
+    opacity: 0.35;
+  }
+  /* While a clip is lifted: where it would go, and the clip under the finger. */
+  .drop {
+    position: absolute;
+    width: 4px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 6px var(--accent);
+    z-index: 6;
+    pointer-events: none;
+  }
+  .ghost {
+    position: absolute;
+    width: 96px;
+    margin-left: -48px;
+    border-radius: 6px;
+    background-color: #2d2d2d;
+    background-size: cover;
+    background-position: center;
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 8px 20px rgba(0, 0, 0, 0.7);
+    transform: scale(1.05);
+    z-index: 7;
+    pointer-events: none;
   }
   .clip.selected {
     box-shadow:

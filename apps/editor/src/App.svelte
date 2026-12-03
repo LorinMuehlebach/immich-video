@@ -8,6 +8,7 @@
     locate,
     newClip,
     removeClip,
+    moveClip,
     snapToFrame,
     setAllTransitions,
     addSoundtrack,
@@ -423,6 +424,12 @@
           onoverlaymove={(id, start) => project && commit(moveOverlay(project, id, start), `omove:${id}`)}
           onoverlaytrim={(id, edge, t) => project && commit(trimOverlay(project, id, edge, t), `otrim:${id}:${edge}`)}
           onaddtext={addText}
+          onmoveclip={(id, to) => {
+            if (!project) return;
+            commit(moveClip(project, id, to));
+            selectedId = id;
+            selectedSoundId = null;
+          }}
           ontrim={trim}
           ontrimend={() => {}}
           ontransition={(id, t, key) => project && commit(setTransition(project, id, t), key)}

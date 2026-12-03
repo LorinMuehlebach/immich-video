@@ -184,6 +184,19 @@ export function moveClip(project: Project, id: string, toIndex: number): Project
 }
 
 /**
+ * Where clip `id` goes when it is dragged to timeline time `t`: the index for moveClip, i.e. how
+ * many of the other clips have their middle before `t`.
+ */
+export function reorderIndex(project: Project, id: string, t: Micros): number {
+  const spans = clipSpans(project);
+  let n = 0;
+  project.clips.forEach((c, i) => {
+    if (c.id !== id && (spans[i]!.from + spans[i]!.to) / 2 < t) n++;
+  });
+  return n;
+}
+
+/**
  * Splits the clip under timeline time `t` (snapped to a frame) in two. Nothing happens when `t`
  * is on a cut already or would leave a piece shorter than MIN_CLIP.
  * The first piece keeps the fade-in, the second the fade-out.

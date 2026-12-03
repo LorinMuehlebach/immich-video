@@ -25,7 +25,9 @@ Audio) work on it.
   is selected, the scissors split the song instead; on the Text tab, the selected text or photo.
 - **Trim:** drag the handles at the ends of the selected clip. The picture shows the frame at the
   edge you are dragging. Trims land on whole frames.
-- **Reorder:** the ◀ and ▶ arrows in the **Clip** tab move the selected clip one place.
+- **Reorder:** press and hold a clip until it lifts (a short buzz on Android), then drag it
+  sideways; a blue line shows where it will go. Near the edge of the timeline it scrolls. The ◀
+  and ▶ arrows in the **Clip** tab also move the selected clip one place.
 - **Delete:** the bin in the **Clip** tab, or Delete / Backspace. The last clip can't be deleted.
 - **Add more:** **+** next to the time ([Getting started](getting-started.md#adding-more-clips)).
 

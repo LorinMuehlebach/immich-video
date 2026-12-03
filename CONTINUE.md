@@ -264,7 +264,11 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
      decodable original not measured yet** (try a 4K H.264 with Immich's transcode policy "all");
    - remember a failed hardware decoder per browser; encode speed test in `?probe`.
 3. **Phase 1 device tests** (`docs/roadmap.md`): `?probe` on an iPhone over HTTPS, cuts on iOS.
-4. **Phase 3 UX:** drag-to-reorder, crop handles, snapping, filmstrip thumbnails, a music strip
+4. **Phase 3 UX:** ~~drag-to-reorder~~ done (press and hold a clip 450 ms with a finger, 300 ms
+   with the mouse, then drag; `reorderIndex` in ops.ts, tested; ghost under the finger, drop
+   line, edge scrolling, `navigator.vibrate`; touchmove is prevented while lifted so the strip
+   doesn't scroll; checked headless with the mouse and CDP touch, **not on a real phone yet**,
+   esp. iOS: long-press callouts), crop handles, snapping, filmstrip thumbnails, a music strip
    on the timeline; changing a clip's speed keeps the timeline time, not the source frame.
 
 ## Pitfalls already found
