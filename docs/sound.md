@@ -38,6 +38,8 @@ The **Music** tab lists the songs with their times. For the selected one:
 - **Fade in** and **Fade out;**
 - **⇄** replaces it with another file, keeping its place, length and fades; the bin removes it.
 
+![The Music tab with a song selected; on the timeline, the clips' sound at 40 % and the song with its waveform and fades](images/sound/music.jpg)
+
 ### Mixing with the clips
 
 **Original sound** at the bottom of the Music tab sets every clip's volume at once, for example to

@@ -34,8 +34,8 @@ What to check:
 ## Phase 2: export
 
 - [x] `packages/media`: Mediabunny demux, decode, `FrameRenderer` on an OffscreenCanvas,
-      encode, mux (on the page's thread)
-- [ ] The same in a worker
+      encode, mux
+- [x] The same in a worker (on the page where a worker can't: no WebGL, WebCodecs or fonts there)
 - [x] Audio mix (resample to 48 kHz, `gainAt`, speed with the pitch kept, soundtrack)
 - [ ] AAC config fix checked on Safari
 - [x] Constant frame rate output (each output frame picks its source frame by time)
@@ -49,19 +49,20 @@ What to check:
 
 ## Phase 3: nicer editing
 
-- [ ] Long-press and drag to reorder in the timeline (buttons only for now)
-- [ ] Crop handles on the preview (presets only for now)
-- [ ] Snap trims to the playhead and to other cuts, with haptics on Android
-- [ ] Filmstrip thumbnails along each clip (one thumbnail repeated for now)
+- [x] Long-press and drag to reorder in the timeline (also the buttons in the Clip tab)
+- [x] Crop handles on the preview ("Crop on the picture" in the Crop tab; presets too)
+- [x] Snap trims to the playhead (and the end to songs' and texts' ends), with haptics on Android
+- [x] Filmstrip thumbnails along each clip
 - [x] Transitions between clips: dissolve, dip to black or white (button on each cut)
-- [ ] Find a missing clip (asset deleted) and offer to remove it
+- [x] Find a missing clip (asset deleted or in the trash) and offer to remove it
 
 ## Later
 
 - [x] Background music track (a file from the device)
 - [x] Several soundtracks on music lanes: move, trim, split, fade knobs; clip sound lane with fade knobs
 - [ ] Waveforms of the clips' own sound (needs their audio decoded)
-- [ ] Titles
+- [x] Titles: text and photo overlays (Text tab, handles on the picture, lanes on the timeline,
+      9:16 safe-zone guide)
 - [x] Speed changes
 - [x] Colour like immich-raw: Basic, Tone Curve, Color Mixer, Color Grading, Effects, movie looks
 - [x] Import .cube LUTs as custom looks (kept in the browser, named by the table's SHA-256)

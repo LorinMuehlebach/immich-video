@@ -3,14 +3,14 @@
 Handoff notes for picking the work up in a new session. Trim this file once the open points
 below are done.
 
-## Where things stand (2026-11-30)
+## Where things stand (2026-12-03)
 
 Committed on `main` and pushed to the private GitHub repo `LorinMuehlebach/immich-video` (`origin`, over HTTPS:
 push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh auth setup-git` once).
 
 | | Status |
 |---|---|
-| `npm test` (174 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
+| `npm test` (185 tests), `npm run check` (svelte-check + tsc), `npm run build` | pass |
 | Editor against a real Immich | works against the local Docker stack (by hand in Chromium/Firefox, and headless Chromium on the GPU) |
 | Export (MP4 to Immich or download) | works in Chromium and Firefox (non-Snap); checked with ffprobe: frames, speeds, photos, fades, soundtrack, 2-minute 4K → 1080p |
 | Colour (immich-raw-style panels, movie looks) | works, tried by hand in the editor |
@@ -22,6 +22,17 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 | Chaining immich-video → immich-raw → Immich | not tested |
 
 ### Latest changes
+
+- **Export progress as a notification in an installed web app** (`display-mode` standalone,
+  fullscreen, minimal-ui or window-controls-overlay, or iOS `navigator.standalone`):
+  `lib/export-notice.ts` asks for permission on the Export click and shows a text bar
+  ("████░░…", percent, stage) through the editor's own service worker
+  (`apps/editor/public/notify-sw.js`, scope `/immich-video/`, no fetch handler; a tap focuses the
+  editor). One tag, so each update replaces the last silently (at most once a second); at the end
+  "Export done" or "Export failed", cleared on cancel. Web notifications have no real progress
+  bar. Checked headless: the worker registers with that scope. The headless shell grants no
+  notification permission and can't emulate `display-mode`, so the notification itself is
+  **not seen yet**: try it in Immich installed on a phone and on a desktop.
 
 - **Portrait phone videos in Firefox:** Firefox uploads a `<video>` to WebGL as stored, without
   the file's rotation (while `videoWidth/Height` are upright), so iPhone portrait videos came out
@@ -64,8 +75,8 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 - **Export in the background:** progress shows in the tab title ("42 % · Exporting"); on phones
   and tablets a warning to keep the page in front (they pause background pages), and a note
   when it was hidden meanwhile; the screen wake lock is asked for again on return. Desktop
-  browsers keep exporting in a background tab (no timers or rAF in the loop; Mediabunny's
-  timers run in a worker), but that is **not tested by hand yet**: Playwright keeps every page
+  browsers keep exporting in a background tab (it runs in a worker; no timers or rAF in the
+  loop), but that is **not tested by hand yet**: Playwright keeps every page
   "visible", so it can't be tested headless.
 
 - **Transitions** (button on each cut in the timeline): dissolve, dip to black, dip to white,
@@ -123,8 +134,10 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
   - 4K30 portrait (90° rotation flag) `2019e6ad-15c2-4b6a-bb10-5be1c8c8ad23`
 - **Test sticker** (512 px PNG, semi-transparent yellow disc with a white ring; the only photo in
   the local Immich, for image overlays): `451a5b36-2557-4b87-99af-3c3b8528c06f`
-- **Headless browser tests:** see `docs/development.md` (GPU flags, Firefox notes). The
-  session's Playwright scripts lived in the scratchpad and are gone; they mocked `/api/**` with
+- **Headless browser tests:** see `docs/development.md` (GPU flags, Firefox notes, setting up
+  the browser after a container rebuild). The session's Playwright scripts lived in the
+  scratchpad and are gone; they log in with `POST /api/auth/login` and set the
+  `immich_access_token` cookie for `localhost`. Older ones they mocked `/api/**` with
   `page.route` (Range requests needed for seeking) and read results with ffprobe.
 
 ## Decisions already made (don't reopen)
@@ -214,7 +227,7 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
      hand or on a real phone yet**.
    - **Done: whole length and typing on the picture.** New texts and photos show over the whole
      video (`addTextOverlay(project, id, text?, span?)`, `addImageOverlay(project, image, id,
-     span?)`; span defaults to 0..project end; it doesn't grow when clips are added later).
+     span?)`; span defaults to 0..project end).
      Double-click / double-tap a text on the preview to type in it: a transparent `<textarea>`
      inside the rotated box, same font, size, line height (`TEXT_LINE`) and padding
      (`TEXT_PAD`), letters invisible so the renderer's text shows with the caret and selection
@@ -222,8 +235,27 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
      default "Text" is selected to be replaced; Escape, blur or a tap outside ends it (that tap
      doesn't play). Checked headless (mouse double-click, CDP touch double tap, selection lines
      up with the drawn lines); **not on iOS / Android yet** (keyboard, caret).
-   - **Next:** overlay lanes in the timeline (step 5), the safe-zone guide. Maybe: give new
-     photos a free spot too; overlays that reach the end follow the project when it grows.
+   - **Done: overlay lanes in the timeline** (`Timeline.svelte`): lanes above the clips
+     (`overlayLanes`, lane 0 lowest; the clips move down as lanes are added). A text's bar shows
+     its first line, a photo's its thumbnail; lighter ends for the in/out animations, dark past
+     the project's end. Tap selects (Text tab; the clip and song are then not shown selected);
+     drag the selected one to move, its ends to trim; both snap to cuts, the playhead, songs and
+     other overlays (songs now snap to overlays too). Scissors split the selected overlay on the
+     Text tab. "Add text" on the empty lane. Tapping a clip leaves the Text tab. Selecting the
+     already selected overlay doesn't seek (the click that ends a drag). Keys `omove:<id>`,
+     `otrim:<id>:<edge>`: one undo step per drag.
+   - **Done: safe-zone guide** (`safeZone`, `SOCIAL_SAFE_ZONE` in `render/src/overlay-geometry.ts`,
+     tested): on the Text tab, canvases narrower than 0.7 of their height get a dashed frame with
+     the outside dimmed and "TikTok / Reels buttons" in the bottom band (insets top 11 %, right
+     13 %, bottom 22 %, left 6 %: a rough union of the apps' guides).
+   - Both checked headless in Chromium against the local stack (desktop and phone width with
+     touch: select, trim, move, undo, split, add on the empty lane; no console errors);
+     **not by hand or on a real phone yet**.
+   - **Done: overlays follow the end.** `followProjectEnd(before, after)` (tested), applied in
+     `App.commit`: an overlay that reached the end keeps reaching it when the video gets longer or
+     shorter (not one whose end the edit changed itself; never below MIN_CLIP). New photos get a
+     free spot (`freeY`) like texts.
+   - **Next (maybe):** a way to turn the safe-zone guide off.
    - **Left out:** keyframed motion, auto-captions, sticker library, templates, per-word
      captions, overlays that stick to a clip.
    - **Check early:** `OffscreenCanvas` 2D text with loaded fonts in a worker on iOS (for the
@@ -232,15 +264,65 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
    Open points:
    - texture / clarity / dehaze need blurred passes (immich-raw's band split) — left out.
 2. **Export, still open:**
-   - run it in a worker; the sound mix is held in memory (~23 MB per minute);
+   - ~~run it in a worker~~ done: `runExport` (media/src/export-run.ts) prepares the photos,
+     overlay photos and decoded music on the page (`decodeMusic`: OfflineAudioContext isn't in
+     workers), sends them with absolute URLs to `export-worker.ts`, which checks OffscreenCanvas
+     WebGL 2, WebCodecs and (with texts) `self.fonts`, else answers `unsupported` and the page
+     runs `exportProject` itself (also when the worker script fails to load). Progress, fallback
+     notes, errors and cancel go over messages (`export-protocol.ts`); the worker holds the OPFS
+     file until `release`. Checked headless: worker export with a title (fonts) and a song, the
+     page fallback (`Worker` removed), cancel (OPFS emptied), an error shown in the sheet. **Not
+     on Safari/iOS yet** (fonts in workers there are the open question). The sound mix is still
+     held in memory (~23 MB per minute);
    - Safari/iOS: AAC config (`aacLcAudioSpecificConfig`, WebKit 302253), OPFS `createWritable`;
    - variable-frame-rate phone videos;
-   - option to decode Immich's playback copy instead of the original (much faster when
-     exporting ≤ 1080p, esp. with software decoding);
+   - ~~option to decode Immich's playback copy~~ done: `ExportSettings.source` ('fast', the
+     default, or 'original'), `ExportSources.copyUrl`, `copyIsEnough` (settings.ts, tested: the
+     copy's area × each crop's ≥ the output's, 8 % slack). Checked headless: 4K HEVC at 720p reads
+     the 720p copy (2 min in 25 s); at 1080p the copy is too small and the original is read; a 4K
+     H.264 asset's "copy" is the original itself (Immich doesn't transcode it). **Speed gain on a
+     decodable original not measured yet** (try a 4K H.264 with Immich's transcode policy "all");
    - remember a failed hardware decoder per browser; encode speed test in `?probe`.
 3. **Phase 1 device tests** (`docs/roadmap.md`): `?probe` on an iPhone over HTTPS, cuts on iOS.
-4. **Phase 3 UX:** drag-to-reorder, crop handles, snapping, filmstrip thumbnails, a music strip
-   on the timeline; changing a clip's speed keeps the timeline time, not the source frame.
+4. **Phase 3 UX.** Done, all checked headless (mouse and CDP touch), **none by hand or on a real
+   phone yet**:
+   - **Drag to reorder:** press and hold a clip (450 ms finger, 300 ms mouse), then drag;
+     `reorderIndex` in ops.ts (tested); ghost under the finger, drop line, edge scrolling,
+     `navigator.vibrate`; touchmove is prevented while lifted so the strip doesn't scroll. Check
+     iOS long-press callouts.
+   - **Trim snapping:** `trimTargets` in ops.ts (tested): the frame under the playhead as it was
+     when the trim began, and for the end songs' and overlays' ends; pink line, vibrate. The
+     transition button beside a selected clip moved from 22 to 44 px: its target covered the
+     middle of the end handle.
+   - **Crop handles:** "Crop on the picture" in the Crop tab, `ui/CropHandles.svelte` (ported from
+     immich-raw's CropOverlay), `dragCrop` in render/src/geometry.ts (tested in `crop.test.ts`).
+     While cropping, the preview draws that clip with the whole frame and no straighten (`lookOf`
+     in Preview.svelte) and no overlays; "Video's shape" (App state, default on) keeps the canvas's
+     shape. Handles sit inside the box (at the picture's edge, outside ones were cut off or under
+     the transport). The crop is in the flipped picture (the shader mirrors after cropping), so it
+     maps straight onto the view; checked with a flipped clip. Open: the box isn't straightened
+     (the view shows the picture before straightening, with a hint).
+   - **Missing clips:** `open()` checks the project's assets (`projectAssetIds` in stored.ts, now
+     with photo overlays; `goneAssets`/`assetGone` in api.ts: Immich answers 400 for a deleted
+     asset; 403/404 or `isTrashed` count too, network errors don't). `Opened.missing`; a banner
+     with "Remove" (`removeMissing` in timeline/src/missing.ts, tested: never removes every clip),
+     striped clips and photo bars on the timeline, Export refuses until the clips are gone.
+     Checked with the stored project mocked to hold a clip and a sticker of a non-existent asset.
+   - **Filmstrip:** `filmTiles` (timeline/src/filmstrip.ts, tested) lays tiles along each video
+     clip; `Filmstrip` (apps/editor/src/lib/filmstrip.svelte.ts) decodes them from the playback
+     copy, `filmstrip-reader.ts` (lazy chunk, 2 kB + Mediabunny's shared chunk). Mediabunny finds
+     the packets; our own VideoDecoder decodes exactly those (CanvasSink decoded ahead and read
+     ~10× the bytes). Pass 1 key frames (one packet each); pass 2 exact frames only where tiles
+     in range would repeat a key frame, at most 4 MB of packets past the key (sizes checked with
+     `metadataOnly` first). Range requests capped at 1 MiB (`chunkedFetch`: Mediabunny asks
+     `bytes=N-` and aborts, but a fast server has sent much more by then). Key times are rounded
+     to µs: `SLACK` in the reader, or `getKeyPacket` lands on the previous key and decodes a whole
+     GOP. Measured on the 2-min 720p test copy (12.5 Mbit/s, key frames 8 s apart): ~10 MB for
+     the overview, ~20 MB after zooming in (was 1.1 GB with CanvasSink). Paused while playing.
+     Not yet tried: rotated phone videos (drawn with `track.rotation`), phones.
+   - **The playhead follows the frame** on tool edits and undo/redo (`followTime` in ops.ts,
+     tested; `following()` in App.svelte): a speed, a photo's length, a transition. Checked
+     headlessly: 10 s at 1× → 5 s at 2× → 20 s at 0.5×, same picture; undo/redo back.
 
 ## Pitfalls already found
 

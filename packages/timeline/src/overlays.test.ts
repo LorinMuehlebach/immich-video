@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createProject, MIN_CLIP, newClip } from './defaults.ts';
-import { insertClip } from './ops.ts';
+import { insertClip, removeClip } from './ops.ts';
 import {
   addImageOverlay,
   freeY,
   addTextOverlay,
   arrangeOverlay,
   duplicateOverlay,
+  followProjectEnd,
   moveOverlay,
   overlayAssetIds,
   overlayLanes,
@@ -200,5 +201,41 @@ describe('stored overlays', () => {
   });
   it('need an id', () => {
     expect(parseOverlay({ kind: 'text' })).toBeNull();
+  });
+});
+
+describe('following the end of the video', () => {
+  const longer = (p: Project) => insertClip(p, newClip('more', { assetId: B, kind: 'image' }));
+  it('keeps an overlay over the whole video when clips are added or removed', () => {
+    const p = addTextOverlay(sample(), 'o1');
+    const grown = longer(p);
+    expect(one(followProjectEnd(p, grown)).end).toBe(16 * SECOND);
+    const shrunk = removeClip(p, 'photo');
+    expect(one(followProjectEnd(p, shrunk))).toMatchObject({ start: 0, end: 10 * SECOND });
+  });
+  it('leaves overlays that end earlier, and ones the edit moved itself', () => {
+    const p = addText(sample(), 2 * SECOND, 'o1');
+    const grown = longer(p);
+    expect(followProjectEnd(p, grown)).toBe(grown);
+    const q = addTextOverlay(sample(), 'o2');
+    const both = trimOverlay(longer(q), 'o2', 'end', 5 * SECOND);
+    expect(one(followProjectEnd(q, both), 'o2').end).toBe(5 * SECOND);
+  });
+  it('never makes one shorter than MIN_CLIP', () => {
+    const p = addText(sample(), 12 * SECOND, 'o1');
+    expect(one(p).end).toBe(13 * SECOND);
+    expect(one(followProjectEnd(p, removeClip(p, 'photo')))).toMatchObject({ start: 12 * SECOND, end: 12 * SECOND + MIN_CLIP });
+  });
+  it('changes nothing when the length stays', () => {
+    const p = addTextOverlay(sample(), 'o1');
+    const moved = moveOverlay(p, 'o1', SECOND);
+    expect(followProjectEnd(p, moved)).toBe(moved);
+  });
+});
+
+describe('a new photo', () => {
+  it('goes where no other overlay shows', () => {
+    const p = addImageOverlay(addTextOverlay(sample(), 'o1'), logo, 'o2');
+    expect(one(p, 'o2').y).not.toBe(0.5);
   });
 });

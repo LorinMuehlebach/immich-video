@@ -28,6 +28,19 @@ While the Text tab is open, the selected text or photo has a box with handles:
 
 Each gesture is one undo step.
 
+![The Text tab: the title selected, with its box and handles on the picture and its settings on the right](images/text/text.jpg)
+
+## On the timeline
+
+Texts and photos have their own lanes above the clips; ones that show at the same time go on
+separate lanes. A text's bar shows its first line, a photo's bar its thumbnail. The lighter ends
+are the in and out animations. When there are none yet, **Add text** on the empty lane adds one.
+
+- **Tap** a bar to select it (this opens the Text tab).
+- **Drag** the selected bar to move it in time, and **drag its ends** to make it start or end
+  earlier or later. Both snap to cuts, the playhead, and the ends of songs and other texts.
+- **Split:** put the playhead inside the selected one and press the scissors (or `S`).
+
 ## Text settings
 
 - The **text field:** what it says. New lines make new lines.
@@ -50,7 +63,9 @@ Each gesture is one undo step.
   - **Ends here:** it disappears at the playhead;
   - **Move here:** it starts at the playhead, keeping its length.
 
-  Texts and photos keep their time when you change the clips; they don't move with a clip.
+  Texts and photos keep their time when you change the clips; they don't move with a clip. One
+  that lasts until the end of the video keeps lasting until the end when the video gets longer or
+  shorter.
 - **Duplicate**, **Bring to front**, **Send to back**, **Delete** (also Delete / Backspace).
 
 ## Tips

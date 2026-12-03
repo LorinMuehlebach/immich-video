@@ -92,6 +92,21 @@ export function locate(project: Project, t: Micros): Location | null {
   return i < 0 ? null : at(project, i, spans[i]!.start, t);
 }
 
+/**
+ * Where the frame shown at `t` in `before` is in `after`: the same clip (by id) at the same time
+ * of its source, kept inside the clip. So the picture stays when an edit moves or stretches clips
+ * (a speed, a photo's length, a transition). `t` when that clip is gone or nothing showed.
+ */
+export function followTime(before: Project, after: Project, t: Micros): Micros {
+  const was = locate(before, t);
+  if (!was) return t;
+  const i = after.clips.findIndex((c) => c.id === was.clip.id);
+  const span = clipSpans(after)[i];
+  if (i < 0 || !span) return t;
+  const offset = offsetOf(after.clips[i]!, was.sourceTime);
+  return Math.min(span.to - 1, Math.max(span.from, span.start + offset));
+}
+
 export interface TransitionAt {
   kind: TransitionKind;
   /** The clip going out and the one coming in, both at `t`. */
@@ -184,6 +199,19 @@ export function moveClip(project: Project, id: string, toIndex: number): Project
 }
 
 /**
+ * Where clip `id` goes when it is dragged to timeline time `t`: the index for moveClip, i.e. how
+ * many of the other clips have their middle before `t`.
+ */
+export function reorderIndex(project: Project, id: string, t: Micros): number {
+  const spans = clipSpans(project);
+  let n = 0;
+  project.clips.forEach((c, i) => {
+    if (c.id !== id && (spans[i]!.from + spans[i]!.to) / 2 < t) n++;
+  });
+  return n;
+}
+
+/**
  * Splits the clip under timeline time `t` (snapped to a frame) in two. Nothing happens when `t`
  * is on a cut already or would leave a piece shorter than MIN_CLIP.
  * The first piece keeps the fade-in, the second the fade-out.
@@ -201,6 +229,32 @@ export function splitAt(project: Project, t: Micros, newId: () => string): Proje
 }
 
 export type Edge = 'start' | 'end';
+
+/**
+ * Source times an edge of clip `id` may snap to while it is trimmed:
+ * - the frame under `playhead` when that is in this video (trim the start or the end to it);
+ * - for the end, timeline times `marks` (songs' and overlays' ends, the playhead): where the end
+ *   would land on them. The clip's start stays put while it is trimmed, so only its end moves on
+ *   the timeline; a photo's start edge sets its length too, so it snaps the same way.
+ */
+export function trimTargets(project: Project, id: string, edge: Edge, playhead: Micros, marks: readonly Micros[]): Micros[] {
+  const i = indexOf(project, id);
+  if (i < 0) return [];
+  const clip = project.clips[i]!;
+  const start = clipStarts(project)[i]!;
+  const out: Micros[] = [];
+  if (clip.kind === 'video') {
+    const here = locate(project, playhead);
+    if (here?.index === i) out.push(here.sourceTime);
+    if (edge === 'start') return out;
+  }
+  for (const t of marks) {
+    if (t <= start) continue;
+    const span = Math.round((t - start) * clip.speed);
+    out.push(clip.kind === 'image' && edge === 'start' ? clip.out - span : clip.in + span);
+  }
+  return out;
+}
 
 /**
  * Moves a clip's start or end to `sourceTime` (a time in its source), within the source and

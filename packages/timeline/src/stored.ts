@@ -194,7 +194,8 @@ export function parseRenderLink(value: unknown): RenderLink | null {
   return { anchorAssetId: value.anchorAssetId.toLowerCase(), renderedAt: typeof value.renderedAt === 'string' ? value.renderedAt : '', app: 'immich-video' };
 }
 
-/** Every asset the project uses (the anchor first), for loading and for "missing" checks. */
+/** Every asset the project uses (the anchor first, then its clips' and photo overlays'), once each: for "missing" checks. */
 export function projectAssetIds(project: Project): string[] {
-  return [...new Set([project.anchorAssetId, ...project.clips.map((c) => c.assetId)])];
+  const images = project.overlays.flatMap((o) => (o.kind === 'image' ? [o.assetId] : []));
+  return [...new Set([project.anchorAssetId, ...project.clips.map((c) => c.assetId), ...images])];
 }

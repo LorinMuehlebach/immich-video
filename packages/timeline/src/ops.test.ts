@@ -8,7 +8,10 @@ import {
   cutPoints,
   insertClip,
   locate,
+  clipSpans,
   moveClip,
+  reorderIndex,
+  trimTargets,
   projectDuration,
   removeClip,
   rotateQuarter,
@@ -18,6 +21,7 @@ import {
   offsetOf,
   splitAt,
   trimClip,
+  followTime,
 } from './ops.ts';
 import { SECOND, type Project } from './types.ts';
 
@@ -188,6 +192,32 @@ describe('setSpeed', () => {
   });
 });
 
+describe('followTime', () => {
+  it('keeps the frame of a clip whose speed changes', () => {
+    const { project } = sample();
+    const fast = setSpeed(project, 'c1', 2);
+    // 4 s into A shows its 4 s; at 2× that is 2 s into it.
+    expect(followTime(project, fast, 4 * SECOND)).toBe(2 * SECOND);
+    const slow = setSpeed(project, 'c1', 0.5);
+    expect(followTime(project, slow, 4 * SECOND)).toBe(8 * SECOND);
+  });
+
+  it('keeps the frame of a later clip when an earlier one gets shorter', () => {
+    const { project } = sample();
+    const fast = setSpeed(project, 'c1', 2);
+    // 1 s into C (starts at 13 s) → C now starts at 8 s.
+    expect(followTime(project, fast, 14 * SECOND)).toBe(9 * SECOND);
+  });
+
+  it('stays inside the clip, and leaves the time when nothing showed or the clip is gone', () => {
+    const { project } = sample();
+    const trimmed = trimClip(project, 'c1', 'end', 3 * SECOND);
+    expect(followTime(project, trimmed, 5 * SECOND)).toBe(3 * SECOND - 1);
+    expect(followTime(project, project, 99 * SECOND)).toBe(99 * SECOND);
+    expect(followTime(project, removeClip(project, 'c1'), 5 * SECOND)).toBe(5 * SECOND);
+  });
+});
+
 describe('reordering', () => {
   it('moves and removes clips', () => {
     const { project } = sample();
@@ -197,6 +227,17 @@ describe('reordering', () => {
     expect(moveClip(project, a!, 0)).toBe(project);
     expect(removeClip(project, b!).clips.map((x) => x.id)).toEqual([a, c]);
     expect(removeClip(project, 'nope')).toBe(project);
+  });
+  it('finds where a dragged clip goes from the middles of the others', () => {
+    const { project } = sample();
+    const ids = project.clips.map((c) => c.id);
+    const mid = clipSpans(project).map((s) => (s.from + s.to) / 2);
+    expect(reorderIndex(project, ids[2]!, 0)).toBe(0);
+    expect(reorderIndex(project, ids[2]!, mid[0]! + 1)).toBe(1);
+    expect(reorderIndex(project, ids[0]!, mid[1]! - 1)).toBe(0);
+    expect(reorderIndex(project, ids[0]!, mid[1]! + 1)).toBe(1);
+    expect(reorderIndex(project, ids[0]!, mid[2]! + 1)).toBe(2);
+    expect(moveClip(project, ids[0]!, reorderIndex(project, ids[0]!, mid[2]! + 1)).clips.map((c) => c.id)).toEqual([ids[1], ids[2], ids[0]]);
   });
 });
 
@@ -238,5 +279,32 @@ describe('formats', () => {
     expect(setCanvasAspect(project, 1).canvas).toMatchObject({ width: 1920, height: 1920 });
     expect(setCanvasAspect(setCanvasAspect(project, 1), null).canvas).toMatchObject({ width: 1920, height: 1080 });
     expect(setCanvasAspect(project, 16 / 9)).toBe(project);
+  });
+});
+
+describe('trimTargets', () => {
+  it('offers the frame under the playhead for both edges of the video it is in', () => {
+    const { project } = sample();
+    const [a] = project.clips.map((c) => c.id);
+    expect(trimTargets(project, a!, 'start', 4 * SECOND, [])).toEqual([4 * SECOND]);
+    expect(trimTargets(project, a!, 'end', 4 * SECOND, [])).toEqual([4 * SECOND]);
+    // The playhead in another clip: nothing for the start.
+    expect(trimTargets(project, a!, 'start', 11 * SECOND, [])).toEqual([]);
+  });
+  it('lands the end on timeline marks after the clip’s start, at its speed', () => {
+    const { project } = sample();
+    const c = project.clips[2]!;
+    const start = clipSpans(project)[2]!.start;
+    const fast = setSpeed(project, c.id, 2);
+    expect(trimTargets(project, c.id, 'end', 0, [start - SECOND, start + SECOND])).toEqual([c.in + SECOND]);
+    expect(trimTargets(fast, c.id, 'end', 0, [start + SECOND])).toEqual([c.in + 2 * SECOND]);
+  });
+  it('sets a photo’s length from either edge', () => {
+    const { project } = sample();
+    const photo = project.clips[1]!;
+    const start = clipSpans(project)[1]!.start;
+    expect(trimTargets(project, photo.id, 'end', 0, [start + 2 * SECOND])).toEqual([2 * SECOND]);
+    const [t] = trimTargets(project, photo.id, 'start', 0, [start + 2 * SECOND]);
+    expect(trimClip(project, photo.id, 'start', t!).clips[1]!.out).toBe(2 * SECOND);
   });
 });

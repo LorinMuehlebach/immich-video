@@ -3,6 +3,7 @@
 import {
   getAssetInfo,
   defaults,
+  isHttpError,
   getAssetMetadata,
   searchAssets,
   AssetTypeEnum,
@@ -44,6 +45,32 @@ export function toAssetInfo(a: AssetResponseDto): AssetInfo | null {
 
 export async function loadAsset(id: string): Promise<AssetInfo | null> {
   return toAssetInfo(await getAssetInfo({ id }));
+}
+
+/**
+ * Whether asset `id` is gone: deleted (Immich answers 400 "not found or no access", or 403/404)
+ * or in the trash. Null when that can't be told (offline, a server error): not counted as gone.
+ */
+export async function assetGone(id: string): Promise<boolean | null> {
+  try {
+    return (await getAssetInfo({ id })).isTrashed;
+  } catch (e) {
+    return isHttpError(e) && [400, 403, 404].includes(e.status) ? true : null;
+  }
+}
+
+/** Of `ids`, the assets that are gone (see assetGone), a few at a time. */
+export async function goneAssets(ids: readonly string[], concurrency = 6): Promise<Set<string>> {
+  const gone = new Set<string>();
+  let next = 0;
+  async function worker() {
+    while (next < ids.length) {
+      const id = ids[next++]!;
+      if ((await assetGone(id)) === true) gone.add(id);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, ids.length) }, worker));
+  return gone;
 }
 
 /** The project stored on `anchorId`, or null when it has none (or one this version can't read). */

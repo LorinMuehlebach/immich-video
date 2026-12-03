@@ -8,12 +8,21 @@
     locate,
     newClip,
     removeClip,
+    missingClips,
+    missingOverlayCount,
+    removeMissing,
+    moveClip,
     snapToFrame,
     setAllTransitions,
     addSoundtrack,
     addImageOverlay,
     addTextOverlay,
     overlayStateAt,
+    moveOverlay,
+    followProjectEnd,
+    followTime,
+    splitOverlay,
+    trimOverlay,
     moveSoundtrack,
     removeSoundtrack,
     removeOverlay,
@@ -25,6 +34,7 @@
     updateClip,
     updateSoundtrack,
     setTransition,
+    setTransform,
     splitAt,
     stepFrames,
     trimClip,
@@ -35,7 +45,7 @@
     SECOND,
   } from '@immich-video/timeline';
   import { untrack } from 'svelte';
-  import { mdiClose, mdiContentSave, mdiContentSaveCheck, mdiExport, mdiPause, mdiPlay, mdiPlus, mdiRedo, mdiScissorsCutting, mdiStepBackward, mdiStepForward, mdiUndo } from '@mdi/js';
+  import { mdiAlertOutline, mdiClose, mdiContentSave, mdiContentSaveCheck, mdiExport, mdiPause, mdiPlay, mdiPlus, mdiRedo, mdiScissorsCutting, mdiStepBackward, mdiStepForward, mdiUndo } from '@mdi/js';
   import { saveProject, type AssetInfo } from './lib/api.ts';
   import { History } from './lib/history.svelte.ts';
   import { newId } from './lib/id.ts';
@@ -60,6 +70,12 @@
   /** The overlay the Text tab edits. */
   let selectedOverlayId = $state<string | null>(null);
   let adding = $state(false);
+  /** Assets of the project that are gone from Immich (found when it opened). */
+  let missing = $state<ReadonlySet<string>>(new Set());
+  /** Cropping the selected clip on the picture (Crop tab). */
+  let cropping = $state(false);
+  /** The crop on the picture keeps the video's shape. */
+  let cropLock = $state(true);
   /** The Add sheet picks photos to put over the video (not clips). */
   let addingPhotos = $state(false);
   let exporting = $state(false);
@@ -70,6 +86,7 @@
   open(params).then(
     (o) => {
       opened = o;
+      missing = o.missing;
       const h = new History(o.project, o.saved);
       history = h;
       player = new Player(() => h.current);
@@ -92,6 +109,17 @@
   }
 
   const project = $derived(history?.current ?? null);
+
+  const missingClipCount = $derived(project ? missingClips(project, missing).length : 0);
+  const missingPhotoCount = $derived(project ? missingOverlayCount(project, missing) : 0);
+  /** Every clip is missing: they can't all be removed (a project needs one). */
+  const allClipsMissing = $derived(!!project && missingClipCount === project.clips.length);
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const missingText = $derived(
+    [missingClipCount ? plural(missingClipCount, 'clip', 'clips') : '', missingPhotoCount ? plural(missingPhotoCount, 'photo over the video', 'photos over the video') : '']
+      .filter(Boolean)
+      .join(' and '),
+  );
 
   // The player re-reads the project after every edit, undo and redo.
   // Only the project is a dependency (refresh reads the playhead, which changes every frame).
@@ -146,20 +174,56 @@
 
   function setTab(next: Tab) {
     tab = next;
+    if (next !== 'crop') cropping = false;
     if (next !== 'music') selectedSoundId = null;
   }
 
   /** Selects an overlay; when it isn't showing at the playhead, goes to where it is fully in. */
   function selectOverlay(id: string | null) {
+    // Already selected (e.g. the click that ends a drag on the timeline): leave the playhead.
+    const again = id !== null && id === selectedOverlayId && tab === 'text';
     selectedOverlayId = id;
-    if (id) tab = 'text';
+    if (id) {
+      tab = 'text';
+      selectedSoundId = null;
+    }
     const o = project?.overlays.find((x) => x.id === id);
-    if (!o || !player) return;
+    if (!o || !player || again) return;
     const state = overlayStateAt(o, player.time);
     if (!state || state.opacity < o.opacity) {
       player.pause();
       player.seek(Math.min(o.start + o.in.duration, Math.round((o.start + o.end) / 2)));
     }
+  }
+
+  /** Crops the selected clip on the picture: pauses, and shows that clip when the playhead is elsewhere. */
+  function startCropping(on: boolean) {
+    cropping = on;
+    if (!on || !project || !player) return;
+    player.pause();
+    const i = project.clips.findIndex((c) => c.id === selectedId);
+    if (i < 0) return;
+    const start = clipStarts(project)[i]!;
+    const end = start + clipLength(project.clips[i]!);
+    if (player.time < start || player.time >= end) player.seek(Math.round((start + end) / 2));
+  }
+
+  // Cropping ends with the Crop tab, and follows the selection to another clip (showing it).
+  $effect(() => {
+    if (tab !== 'crop') cropping = false;
+  });
+  $effect(() => {
+    void selectedId;
+    if (untrack(() => cropping)) untrack(() => startCropping(true));
+  });
+
+  function startExport() {
+    player?.pause();
+    if (missingClipCount) {
+      flash('Remove the clips whose files are gone first (see above).');
+      return;
+    }
+    exporting = true;
   }
 
   function addText() {
@@ -209,16 +273,36 @@
    */
   function toolChange(next: Project, key?: string) {
     if (tab === 'color' || tab === 'crop') player?.pause();
-    commit(next, key);
+    following(() => commit(next, key));
+  }
+
+  /**
+   * Runs `change` (an edit from the tools, an undo or redo) and keeps the picture: when it moves or
+   * stretches clips (a speed, a photo's length, a transition), the playhead follows the frame.
+   */
+  function following(change: () => void) {
+    const before = history?.current;
+    change();
+    if (player && before && history) {
+      const t = followTime(before, history.current, player.time);
+      if (t !== player.time) player.seek(t);
+    }
   }
 
   function commit(next: Project, key?: string) {
+    // Titles over the whole video stay over the whole video when the clips change.
+    if (history) next = followProjectEnd(history.current, next);
     history?.commit(next, key ?? null);
   }
 
-  /** Splits the selected soundtrack at the playhead, or else the clip there. */
+  /** Splits the selected overlay (on the Text tab) or soundtrack at the playhead, or else the clip there. */
   function split() {
     if (!project || !player) return;
+    const o = tab === 'text' && selectedOverlayId ? project.overlays.find((x) => x.id === selectedOverlayId) : null;
+    if (o && player.time > o.start && player.time < o.end) {
+      commit(splitOverlay(project, o.id, player.time, newId()));
+      return;
+    }
     const st = selectedSoundId ? project.soundtracks.find((s) => s.id === selectedSoundId) : null;
     if (st && soundtrackAt({ ...project, soundtracks: [st] }, player.time)) commit(splitSoundtrack(project, st.id, player.time, newId()));
     else commit(splitAt(project, player.time, newId));
@@ -300,10 +384,11 @@
     if (!history || !player || !project) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === 'z') history[e.shiftKey ? 'redo' : 'undo']();
-    else if (mod && e.key.toLowerCase() === 'y') history.redo();
+    if (mod && e.key.toLowerCase() === 'z') following(() => history?.[e.shiftKey ? 'redo' : 'undo']());
+    else if (mod && e.key.toLowerCase() === 'y') following(() => history?.redo());
     else if (mod && e.key.toLowerCase() === 's') void save();
     else if (mod) return;
+    else if (e.key === 'Escape' && cropping) cropping = false;
     else if (e.key === ' ' || e.key === 'k') player.toggle();
     else if (e.key === 's') split();
     else if (e.key === 'ArrowLeft' && e.shiftKey) player.seek(player.time - SECOND);
@@ -336,17 +421,28 @@
     <header class="top">
       <button class="icon" onclick={close} aria-label="Close"><Icon path={mdiClose} /></button>
       <span class="title">{opened.anchor.fileName}</span>
-      <button class="icon" disabled={!history.canUndo} onclick={() => history?.undo()} aria-label="Undo"><Icon path={mdiUndo} /></button>
-      <button class="icon" disabled={!history.canRedo} onclick={() => history?.redo()} aria-label="Redo"><Icon path={mdiRedo} /></button>
+      <button class="icon" disabled={!history.canUndo} onclick={() => following(() => history?.undo())} aria-label="Undo"><Icon path={mdiUndo} /></button>
+      <button class="icon" disabled={!history.canRedo} onclick={() => following(() => history?.redo())} aria-label="Redo"><Icon path={mdiRedo} /></button>
       <button class="primary" disabled={!history.dirty || saving} onclick={save}>
         <Icon path={history.dirty ? mdiContentSave : mdiContentSaveCheck} />
         <span>{saving ? 'Saving…' : history.dirty ? 'Save' : 'Saved'}</span>
       </button>
-      <button class="primary" onclick={() => { player?.pause(); exporting = true; }} aria-label="Export" title="Export the video">
+      <button class="primary" onclick={startExport} aria-label="Export" title="Export the video">
         <Icon path={mdiExport} /><span class="wide">Export</span>
       </button>
     </header>
 
+    {#if missingText}
+      <div class="missing" role="alert">
+        <Icon path={mdiAlertOutline} size={20} />
+        <span
+          >{missingText} {missingClipCount + missingPhotoCount === 1 ? 'uses a file' : 'use files'} that {missingClipCount + missingPhotoCount === 1
+            ? 'isn’t'
+            : 'aren’t'} in Immich any more (deleted, or in the trash).{allClipsMissing ? ' Add other clips before removing them.' : ''}</span
+        >
+        <button disabled={allClipsMissing && !missingPhotoCount} onclick={() => project && commit(removeMissing(project, missing))}>Remove</button>
+      </div>
+    {/if}
     <main class="stage">
       <Preview
         {player}
@@ -354,6 +450,11 @@
         selectedOverlayId={tab === 'text' ? selectedOverlayId : null}
         onselectoverlay={selectOverlay}
         onchange={(next, key) => commit(next, key)}
+        guides={tab === 'text'}
+        cropClipId={cropping && tab === 'crop' ? selectedId : null}
+        {cropLock}
+        oncrop={(id, crop, key) => project && commit(setTransform(project, id, { crop }), key)}
+        oncropdone={() => (cropping = false)}
       />
 
       <div class="transport">
@@ -384,7 +485,7 @@
           onselect={(id) => {
             selectedId = id;
             selectedSoundId = null;
-            if (tab === 'music') tab = 'clip';
+            if (tab === 'music' || tab === 'text') tab = 'clip';
           }}
           {selectedSoundId}
           peaks={music?.peaks ?? {}}
@@ -401,6 +502,18 @@
           onclipfade={(id, which, length) =>
             project && commit(updateClip(project, id, (c) => ({ ...c, audio: { ...c.audio, [which]: length } })), `${which.toLowerCase()}:${id}`)}
           onaddmusic={() => chooseMusic({ kind: 'add' })}
+          selectedOverlayId={tab === 'text' ? selectedOverlayId : null}
+          onselectoverlay={selectOverlay}
+          onoverlaymove={(id, start) => project && commit(moveOverlay(project, id, start), `omove:${id}`)}
+          onoverlaytrim={(id, edge, t) => project && commit(trimOverlay(project, id, edge, t), `otrim:${id}:${edge}`)}
+          onaddtext={addText}
+          {missing}
+          onmoveclip={(id, to) => {
+            if (!project) return;
+            commit(moveClip(project, id, to));
+            selectedId = id;
+            selectedSoundId = null;
+          }}
           ontrim={trim}
           ontrimend={() => {}}
           ontransition={(id, t, key) => project && commit(setTransition(project, id, t), key)}
@@ -425,6 +538,10 @@
         onselectoverlay={selectOverlay}
         onaddtext={addText}
         onaddphoto={() => (addingPhotos = true)}
+        {cropping}
+        oncropping={startCropping}
+        {cropLock}
+        oncroplock={(on) => (cropLock = on)}
       />
       </aside>
     </div>
@@ -497,9 +614,10 @@
     .editor {
       display: grid;
       grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 420px);
-      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
       grid-template-areas:
         'top top'
+        'warn warn'
         'stage side'
         'tl side';
     }
@@ -585,6 +703,28 @@
     justify-content: center;
     padding: 24px;
     text-align: center;
+  }
+  .missing {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    font-size: 13px;
+    background: #4a3a10;
+    color: #ffe2a8;
+  }
+  .missing span {
+    flex: 1;
+  }
+  .missing button {
+    min-height: 32px;
+    padding: 4px 12px;
+    font-size: 13px;
+  }
+  @media (min-width: 900px) and (orientation: landscape) {
+    .missing {
+      grid-area: warn;
+    }
   }
   .toast {
     position: fixed;

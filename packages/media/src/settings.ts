@@ -1,6 +1,6 @@
 // Export settings: codec, quality, size, frame rate, sound, hardware use. Pure (no browser APIs),
 // so the choices, bitrates and size estimates are tested; export.ts turns them into encoders.
-import { type Canvas, type Fps } from '@immich-video/timeline';
+import { type Canvas, type Crop, type Fps } from '@immich-video/timeline';
 
 export type VideoCodecId = 'avc' | 'hevc' | 'av1' | 'vp9';
 export type AudioCodecId = 'aac' | 'opus';
@@ -17,6 +17,11 @@ export interface ExportSettings {
   fps: number | null;
   /** 'software' skips hardware decoders and encoders (slower, avoids driver bugs). */
   acceleration: 'auto' | 'software';
+  /**
+   * 'fast' decodes Immich's playback copy of a video (usually a smaller transcode) when it has
+   * enough pixels for the output (copyIsEnough), else the original; 'original' always the original.
+   */
+  source: 'fast' | 'original';
 }
 
 export interface CodecInfo {
@@ -47,7 +52,7 @@ export const QUALITIES: Record<QualityId, { label: string; factor: number }> = {
 export const SHORT_EDGES = [480, 720, 1080, 1440, 2160] as const;
 export const FRAME_RATES = [24, 25, 30, 50, 60] as const;
 
-export const DEFAULT_SETTINGS: ExportSettings = { video: 'avc', audio: 'aac', quality: 'high', shortEdge: null, fps: null, acceleration: 'auto' };
+export const DEFAULT_SETTINGS: ExportSettings = { video: 'avc', audio: 'aac', quality: 'high', shortEdge: null, fps: null, acceleration: 'auto', source: 'fast' };
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
@@ -101,5 +106,21 @@ export function usableSettings(saved: unknown, encodable: { video: VideoCodecId[
     shortEdge: s.shortEdge === null ? null : pick(s.shortEdge, SHORT_EDGES, null),
     fps: s.fps === null ? null : pick(s.fps, FRAME_RATES, null),
     acceleration: s.acceleration === 'software' ? 'software' : 'auto',
+    source: s.source === 'original' ? 'original' : 'fast',
   };
+}
+
+/** How far below the needed pixels a copy may be and still count as enough (rounding, odd sizes). */
+const COPY_SLACK = 0.92;
+
+/**
+ * Whether a copy of a video, `copy` pixels in size, has enough detail for every clip that uses it
+ * (their crops) on an `output`-sized canvas: each crop's part of the copy has at least about as
+ * many pixels as the canvas. Counted by area, so the rotation doesn't matter; a crop of another
+ * shape than the canvas fits with bars and needs fewer, so this errs on the side of the original.
+ */
+export function copyIsEnough(crops: readonly Crop[], output: { width: number; height: number }, copy: { width: number; height: number }): boolean {
+  if (!crops.length || copy.width <= 0 || copy.height <= 0) return false;
+  const need = output.width * output.height * COPY_SLACK;
+  return crops.every((c) => copy.width * copy.height * c.w * c.h >= need);
 }

@@ -3,8 +3,8 @@
 import { takeHandoff } from '@immich-frontend-plugins/kit/handoff';
 import { isSafeReturnPath } from '@immich-frontend-plugins/kit/routes';
 import { HANDOFF_PREFIX } from '@immich-video/inject/target';
-import { createProject, insertClip, newClip, type Project } from '@immich-video/timeline';
-import { loadAsset, loadProject, type AssetInfo } from './api.ts';
+import { createProject, insertClip, newClip, projectAssetIds, type Project } from '@immich-video/timeline';
+import { goneAssets, loadAsset, loadProject, type AssetInfo } from './api.ts';
 import { newId } from './id.ts';
 
 export interface Opened {
@@ -13,7 +13,13 @@ export interface Opened {
   saved: boolean;
   anchor: AssetInfo;
   returnPath: string;
+  /** Assets the project uses that are gone from Immich (deleted, or in the trash). */
+  missing: Set<string>;
 }
+
+/** The project's assets that are gone, besides those just loaded (`present`). */
+const missingOf = (project: Project, present: readonly string[]): Promise<Set<string>> =>
+  goneAssets(projectAssetIds(project).filter((id) => !present.includes(id)));
 
 export class OpenError extends Error {}
 
@@ -44,7 +50,8 @@ export async function open(params: URLSearchParams): Promise<Opened> {
     let project = (await loadProject(anchor.assetId)) ?? createProject(anchor, newId);
     const already = new Set(project.clips.map((c) => c.assetId));
     for (const a of assets) if (!already.has(a.assetId)) project = insertClip(project, newClip(newId(), a));
-    return { project, saved: false, anchor, returnPath: isSafeReturnPath(handoff.returnPath) ? handoff.returnPath : '/' };
+    const missing = await missingOf(project, assets.map((a) => a.assetId));
+    return { project, saved: false, anchor, returnPath: isSafeReturnPath(handoff.returnPath) ? handoff.returnPath : '/', missing };
   }
 
   const id = params.get('asset');
@@ -53,6 +60,7 @@ export async function open(params: URLSearchParams): Promise<Opened> {
   if (!anchor) throw new OpenError('This asset can’t be opened: it is not a video or photo, or it was deleted.');
   const stored = await loadProject(anchor.assetId);
   return {
+    missing: stored ? await missingOf(stored, [anchor.assetId]) : new Set(),
     project: stored ?? createProject(anchor, newId),
     saved: stored !== null,
     anchor,

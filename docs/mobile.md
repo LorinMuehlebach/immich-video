@@ -7,6 +7,9 @@ immich-video is built for phones first, and fits the screen it is on:
 - **Laptops, and tablets held sideways** (900 px wide or more): the picture with the timeline under
   it, the tools in a column on the right.
 
+<img src="images/mobile/phone.jpg" width="300" alt="On a phone: the picture and transport at the top, the timeline and the Clip tab under them">
+<img src="images/mobile/phone-colour.jpg" width="300" alt="On a phone: the Colour tab, scrolled up under the picture">
+
 ## Touch
 
 - Swipe the timeline to move the playhead; pinch it to zoom.

@@ -29,6 +29,13 @@ Folded under **Options**; the choices are remembered on this device.
 - **Sound:** AAC (plays everywhere), Opus, or **No sound.**
 - **Use hardware decoding and encoding:** on by default; faster. Turn it off if exports fail or
   look wrong.
+- **Read Immich's smaller copies when they are big enough:** on by default. Immich keeps a
+  playback copy of most videos (by default 720p H.264). When that copy has enough pixels for the
+  chosen resolution (taking crops into account), the export reads it instead of the original,
+  which is much quicker, above all for 4K or HEVC originals. Turn it off to always read the
+  originals.
+
+![The Export sheet with the options open](images/export/export.jpg)
 
 ## Where it goes
 
@@ -47,6 +54,10 @@ About as long as the video, or longer on phones. It depends on the device, the c
 
 - **On a computer:** you can switch to another tab; the progress shows in the tab's title
   ("42 % · Exporting"). Keep the tab open.
+- **In Immich installed as an app** (added to the home screen, or installed from the browser):
+  the progress also shows as a notification, with a bar, the percent and the stage, and at the
+  end whether the export worked. The first export asks to allow notifications; tapping the
+  notification brings the editor back.
 - **On a phone or tablet:** keep the page in front and the screen on. Switching to another app or
   tab, or locking the screen, pauses the export. The editor keeps the screen on while it exports.
 

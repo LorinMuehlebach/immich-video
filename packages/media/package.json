@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./export": "./src/export.ts",
+    "./export-run": "./src/export-run.ts",
     "./decode-test": "./src/decode-test.ts",
     "./rotation": "./src/rotation.ts"
   },

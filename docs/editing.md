@@ -11,7 +11,11 @@ under it.
 - **Step one frame:** the ⏮ and ⏭ buttons next to play, or ← and → (also `,` and `.`).
 
 From top to bottom the timeline shows:
-- **the clips,** each with a thumbnail;
+- **the text lanes,** with the texts and photos over the video ([Text and photos](text.md));
+- **the clips,** each a strip of its frames. They fill in from Immich's playback copy over a few
+  seconds; zoomed in, they show each moment exactly where the video allows it (Immich's copies
+  only have a whole picture every few seconds, the frames in between are decoded from it). The
+  strip waits while the video plays;
 - **each clip's own sound,** drawn as its level, with its fades ([Sound and music](sound.md));
 - **the music lanes,** with the songs you added.
 
@@ -21,18 +25,23 @@ From top to bottom the timeline shows:
 Audio) work on it.
 
 - **Split:** put the playhead where the cut should be and press the scissors (or `S`). When a song
-  is selected, the scissors split the song instead.
+  is selected, the scissors split the song instead; on the Text tab, the selected text or photo.
 - **Trim:** drag the handles at the ends of the selected clip. The picture shows the frame at the
-  edge you are dragging. Trims land on whole frames.
-- **Reorder:** the ◀ and ▶ arrows in the **Clip** tab move the selected clip one place.
+  edge you are dragging. Trims land on whole frames. They snap to the frame that was under the
+  playhead (move the playhead to where the clip should start or end first), and the end also to
+  where songs and texts start and end: a pink line shows it, and Android phones buzz briefly.
+- **Reorder:** press and hold a clip until it lifts (a short buzz on Android), then drag it
+  sideways; a blue line shows where it will go. Near the edge of the timeline it scrolls. The ◀
+  and ▶ arrows in the **Clip** tab also move the selected clip one place.
 - **Delete:** the bin in the **Clip** tab, or Delete / Backspace. The last clip can't be deleted.
 - **Add more:** **+** next to the time ([Getting started](getting-started.md#adding-more-clips)).
 
 ### Speed
 
 The **Clip** tab has the speed of a video clip: 0.25×, 0.5×, 0.75×, 1×, 1.5×, 2×, 3× or 4×. The
-clip gets shorter or longer on the timeline. The sound keeps its pitch, in the preview and in the
-export.
+clip gets shorter or longer on the timeline, and the playhead moves with it, so the preview keeps
+showing the same moment (also when a photo's length or a transition changes, and on undo). The
+sound keeps its pitch, in the preview and in the export.
 
 ### Photos
 
@@ -52,6 +61,8 @@ into the next:
 little shorter. **Apply to all cuts** puts the same transition on every cut; with **Cut** picked
 the button reads **Remove all transitions**.
 
+![The transition menu on a cut: Cut, Dissolve, Black, White and the duration](images/editing/transition.jpg)
+
 ## Crop, rotate and the video format
 
 The **Crop** tab works on the selected clip, except for **Video format**, which is the whole video's.
@@ -60,12 +71,27 @@ The **Crop** tab works on the selected clip, except for **Video format**, which 
 - **Straighten:** ±45°. The picture zooms in just enough that no black corners show.
 - **Crop this clip:** the largest centred crop of the clip in that shape: **Original** (no crop),
   **16:9**, **9:16**, **1:1** or **4:5**.
+- **Crop on the picture:** the picture shows the whole clip with the crop as a box (before
+  straightening). Drag inside the box to move it, a handle on its corners or edges to resize it.
+  With **Video's shape** locked (the default), the box keeps the shape of the video format, so the
+  clip fills the frame; unlock it for any shape. **Done** (or Escape) shows the result again.
+  Each drag is one undo step.
 - **Video format:** the shape of the exported video. **16:9** for TVs and YouTube, **9:16** for
   phones, Reels, TikTok and Stories, **1:1** or **4:5** for feeds; **Original** is the shape of the
   anchor (after its rotation and crop). The size keeps its long edge.
 
 A clip whose shape differs from the video's format is shown whole, with black bars. To fill the
 frame instead, crop the clip to the same shape as the format.
+
+![The Crop tab: rotate, flip, straighten, the crop shapes and the video format](images/editing/crop.jpg)
+
+## Clips whose file is gone
+
+When a project opens, the editor checks that every video and photo it uses is still in Immich. If
+one was deleted or moved to the trash, a yellow bar at the top says so, its clips are striped on
+the timeline, and the export waits until they're gone: **Remove** takes those clips and photos
+out of the project (one undo step). A video restored from Immich's trash comes back on the next
+open. If every clip's file is gone, add other clips first.
 
 ## Undo, redo and saving
 

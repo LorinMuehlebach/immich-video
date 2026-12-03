@@ -61,3 +61,24 @@ export function snapAngle(deg: number, step = 45, tolerance = 4): number {
 
 /** `v` moved onto `target` when within `tolerance` of it, else unchanged. */
 export const snapTo = (v: number, target: number, tolerance: number): number => (Math.abs(v - target) <= tolerance ? target : v);
+
+/** Insets of a safe zone, as fractions of the canvas's width (left, right) and height (top, bottom). */
+export interface SafeZone {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * Where TikTok, Instagram Reels and YouTube Shorts keep clear of their own buttons and captions on
+ * a full-screen tall video, roughly (the union of their published guides for 1080 × 1920): the
+ * account name and caption at the bottom, the like / comment / share column on the right.
+ */
+export const SOCIAL_SAFE_ZONE: SafeZone = { top: 0.11, right: 0.13, bottom: 0.22, left: 0.06 };
+
+/**
+ * The safe zone for a canvas of `width` × `height`, or null when it isn't tall enough to be shown
+ * full-screen in those apps (taller than 3:4 → narrower than 0.7 of its height; 9:16 is 0.5625).
+ */
+export const safeZone = (width: number, height: number): SafeZone | null => (width > 0 && height > 0 && width / height < 0.7 ? SOCIAL_SAFE_ZONE : null);

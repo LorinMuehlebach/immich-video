@@ -12,7 +12,9 @@ It is a companion to [immich-raw](https://github.com/LorinMuehlebach/immich-raw)
 way: all editing and exporting happens in your browser. It's an unofficial add-on: a small web app
 you run next to your own Immich. It isn't affiliated with Immich.
 
-> **Status: early release (0.1).** The editor opens projects, previews, edits and saves them, and
+![The editor: a title and a caption over the first clip, the Looks of the Colour tab on the right, the timeline with text lanes, clips, their sound and a song](docs/images/editor.jpg)
+
+> **Status: early release (0.2).** The editor opens projects, previews, edits and saves them, and
 > exports an MP4 into Immich or as a download. Tested in Chrome, Edge and Firefox on the desktop;
 > device tests on iOS and Android are still open: see [docs/roadmap.md](docs/roadmap.md).
 
@@ -108,6 +110,9 @@ GNU Affero General Public License v3.0, like immich-raw. See [LICENSE](LICENSE).
 The text fonts (Inter, Bebas Neue, Playfair Display, Caveat, Anton) are under the SIL Open Font
 License 1.1 and come from [Fontsource](https://fontsource.org). immich-video is not affiliated with
 Immich.
+
+The screenshots show [Big Buck Bunny](https://peach.blender.org) (© 2008 Blender Foundation,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)).
 
 ## How it was made
 

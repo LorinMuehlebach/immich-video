@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { angleOf, boxContains, boxCorners, overlayBox, overlayQuad, snapAngle, snapTo } from './overlay-geometry.ts';
+import { angleOf, boxContains, boxCorners, overlayBox, overlayQuad, safeZone, snapAngle, snapTo, SOCIAL_SAFE_ZONE } from './overlay-geometry.ts';
 
 const still = { dy: 0, scale: 1 };
 
@@ -53,5 +53,21 @@ describe('angles and snapping', () => {
   it('snaps a value to a target', () => {
     expect(snapTo(0.51, 0.5, 0.02)).toBe(0.5);
     expect(snapTo(0.6, 0.5, 0.02)).toBe(0.6);
+  });
+});
+
+describe('safeZone', () => {
+  it('is there for tall canvases only', () => {
+    expect(safeZone(1080, 1920)).toBe(SOCIAL_SAFE_ZONE);
+    expect(safeZone(720, 1280)).toBe(SOCIAL_SAFE_ZONE);
+    expect(safeZone(1080, 1350)).toBeNull(); // 4:5
+    expect(safeZone(1920, 1080)).toBeNull();
+    expect(safeZone(1080, 1080)).toBeNull();
+    expect(safeZone(0, 0)).toBeNull();
+  });
+  it('leaves more room at the bottom and right, where the apps put their buttons', () => {
+    const z = SOCIAL_SAFE_ZONE;
+    expect(z.bottom).toBeGreaterThan(z.top);
+    expect(z.right).toBeGreaterThan(z.left);
   });
 });

@@ -10,3 +10,5 @@ export * from './stored.ts';
 export * from './color.ts';
 export * from './looks.ts';
 export * from './lut.ts';
+export * from './missing.ts';
+export * from './filmstrip.ts';
