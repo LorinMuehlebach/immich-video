@@ -300,7 +300,9 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
      GOP. Measured on the 2-min 720p test copy (12.5 Mbit/s, key frames 8 s apart): ~10 MB for
      the overview, ~20 MB after zooming in (was 1.1 GB with CanvasSink). Paused while playing.
      Not yet tried: rotated phone videos (drawn with `track.rotation`), phones.
-   - **Still open:** changing a clip's speed keeps the timeline time, not the source frame.
+   - **The playhead follows the frame** on tool edits and undo/redo (`followTime` in ops.ts,
+     tested; `following()` in App.svelte): a speed, a photo's length, a transition. Checked
+     headlessly: 10 s at 1× → 5 s at 2× → 20 s at 0.5×, same picture; undo/redo back.
 
 ## Pitfalls already found
 

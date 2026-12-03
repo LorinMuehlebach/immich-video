@@ -20,6 +20,7 @@
     overlayStateAt,
     moveOverlay,
     followProjectEnd,
+    followTime,
     splitOverlay,
     trimOverlay,
     moveSoundtrack,
@@ -272,7 +273,20 @@
    */
   function toolChange(next: Project, key?: string) {
     if (tab === 'color' || tab === 'crop') player?.pause();
-    commit(next, key);
+    following(() => commit(next, key));
+  }
+
+  /**
+   * Runs `change` (an edit from the tools, an undo or redo) and keeps the picture: when it moves or
+   * stretches clips (a speed, a photo's length, a transition), the playhead follows the frame.
+   */
+  function following(change: () => void) {
+    const before = history?.current;
+    change();
+    if (player && before && history) {
+      const t = followTime(before, history.current, player.time);
+      if (t !== player.time) player.seek(t);
+    }
   }
 
   function commit(next: Project, key?: string) {
@@ -370,8 +384,8 @@
     if (!history || !player || !project) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === 'z') history[e.shiftKey ? 'redo' : 'undo']();
-    else if (mod && e.key.toLowerCase() === 'y') history.redo();
+    if (mod && e.key.toLowerCase() === 'z') following(() => history?.[e.shiftKey ? 'redo' : 'undo']());
+    else if (mod && e.key.toLowerCase() === 'y') following(() => history?.redo());
     else if (mod && e.key.toLowerCase() === 's') void save();
     else if (mod) return;
     else if (e.key === 'Escape' && cropping) cropping = false;
@@ -407,8 +421,8 @@
     <header class="top">
       <button class="icon" onclick={close} aria-label="Close"><Icon path={mdiClose} /></button>
       <span class="title">{opened.anchor.fileName}</span>
-      <button class="icon" disabled={!history.canUndo} onclick={() => history?.undo()} aria-label="Undo"><Icon path={mdiUndo} /></button>
-      <button class="icon" disabled={!history.canRedo} onclick={() => history?.redo()} aria-label="Redo"><Icon path={mdiRedo} /></button>
+      <button class="icon" disabled={!history.canUndo} onclick={() => following(() => history?.undo())} aria-label="Undo"><Icon path={mdiUndo} /></button>
+      <button class="icon" disabled={!history.canRedo} onclick={() => following(() => history?.redo())} aria-label="Redo"><Icon path={mdiRedo} /></button>
       <button class="primary" disabled={!history.dirty || saving} onclick={save}>
         <Icon path={history.dirty ? mdiContentSave : mdiContentSaveCheck} />
         <span>{saving ? 'Saving…' : history.dirty ? 'Save' : 'Saved'}</span>

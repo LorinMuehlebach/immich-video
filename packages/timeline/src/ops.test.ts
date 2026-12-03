@@ -21,6 +21,7 @@ import {
   offsetOf,
   splitAt,
   trimClip,
+  followTime,
 } from './ops.ts';
 import { SECOND, type Project } from './types.ts';
 
@@ -188,6 +189,32 @@ describe('setSpeed', () => {
     const faded = { ...project, clips: project.clips.map((c, i) => (i === 0 ? { ...c, audio: { ...c.audio, fadeIn: 3 * SECOND, fadeOut: 3 * SECOND } } : c)) };
     const c = setSpeed(faded, project.clips[0]!.id, 4).clips[0]!;
     expect(c.audio.fadeIn + c.audio.fadeOut).toBeLessThanOrEqual(2.5 * SECOND);
+  });
+});
+
+describe('followTime', () => {
+  it('keeps the frame of a clip whose speed changes', () => {
+    const { project } = sample();
+    const fast = setSpeed(project, 'c1', 2);
+    // 4 s into A shows its 4 s; at 2× that is 2 s into it.
+    expect(followTime(project, fast, 4 * SECOND)).toBe(2 * SECOND);
+    const slow = setSpeed(project, 'c1', 0.5);
+    expect(followTime(project, slow, 4 * SECOND)).toBe(8 * SECOND);
+  });
+
+  it('keeps the frame of a later clip when an earlier one gets shorter', () => {
+    const { project } = sample();
+    const fast = setSpeed(project, 'c1', 2);
+    // 1 s into C (starts at 13 s) → C now starts at 8 s.
+    expect(followTime(project, fast, 14 * SECOND)).toBe(9 * SECOND);
+  });
+
+  it('stays inside the clip, and leaves the time when nothing showed or the clip is gone', () => {
+    const { project } = sample();
+    const trimmed = trimClip(project, 'c1', 'end', 3 * SECOND);
+    expect(followTime(project, trimmed, 5 * SECOND)).toBe(3 * SECOND - 1);
+    expect(followTime(project, project, 99 * SECOND)).toBe(99 * SECOND);
+    expect(followTime(project, removeClip(project, 'c1'), 5 * SECOND)).toBe(5 * SECOND);
   });
 });
 

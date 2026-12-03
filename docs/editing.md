@@ -39,8 +39,9 @@ Audio) work on it.
 ### Speed
 
 The **Clip** tab has the speed of a video clip: 0.25×, 0.5×, 0.75×, 1×, 1.5×, 2×, 3× or 4×. The
-clip gets shorter or longer on the timeline. The sound keeps its pitch, in the preview and in the
-export.
+clip gets shorter or longer on the timeline, and the playhead moves with it, so the preview keeps
+showing the same moment (also when a photo's length or a transition changes, and on undo). The
+sound keeps its pitch, in the preview and in the export.
 
 ### Photos
 

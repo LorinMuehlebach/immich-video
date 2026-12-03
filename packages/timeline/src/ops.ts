@@ -92,6 +92,21 @@ export function locate(project: Project, t: Micros): Location | null {
   return i < 0 ? null : at(project, i, spans[i]!.start, t);
 }
 
+/**
+ * Where the frame shown at `t` in `before` is in `after`: the same clip (by id) at the same time
+ * of its source, kept inside the clip. So the picture stays when an edit moves or stretches clips
+ * (a speed, a photo's length, a transition). `t` when that clip is gone or nothing showed.
+ */
+export function followTime(before: Project, after: Project, t: Micros): Micros {
+  const was = locate(before, t);
+  if (!was) return t;
+  const i = after.clips.findIndex((c) => c.id === was.clip.id);
+  const span = clipSpans(after)[i];
+  if (i < 0 || !span) return t;
+  const offset = offsetOf(after.clips[i]!, was.sourceTime);
+  return Math.min(span.to - 1, Math.max(span.from, span.start + offset));
+}
+
 export interface TransitionAt {
   kind: TransitionKind;
   /** The clip going out and the one coming in, both at `t`. */
