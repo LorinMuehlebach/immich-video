@@ -75,8 +75,8 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 - **Export in the background:** progress shows in the tab title ("42 % · Exporting"); on phones
   and tablets a warning to keep the page in front (they pause background pages), and a note
   when it was hidden meanwhile; the screen wake lock is asked for again on return. Desktop
-  browsers keep exporting in a background tab (no timers or rAF in the loop; Mediabunny's
-  timers run in a worker), but that is **not tested by hand yet**: Playwright keeps every page
+  browsers keep exporting in a background tab (it runs in a worker; no timers or rAF in the
+  loop), but that is **not tested by hand yet**: Playwright keeps every page
   "visible", so it can't be tested headless.
 
 - **Transitions** (button on each cut in the timeline): dissolve, dip to black, dip to white,
@@ -264,7 +264,16 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
    Open points:
    - texture / clarity / dehaze need blurred passes (immich-raw's band split) — left out.
 2. **Export, still open:**
-   - run it in a worker; the sound mix is held in memory (~23 MB per minute);
+   - ~~run it in a worker~~ done: `runExport` (media/src/export-run.ts) prepares the photos,
+     overlay photos and decoded music on the page (`decodeMusic`: OfflineAudioContext isn't in
+     workers), sends them with absolute URLs to `export-worker.ts`, which checks OffscreenCanvas
+     WebGL 2, WebCodecs and (with texts) `self.fonts`, else answers `unsupported` and the page
+     runs `exportProject` itself (also when the worker script fails to load). Progress, fallback
+     notes, errors and cancel go over messages (`export-protocol.ts`); the worker holds the OPFS
+     file until `release`. Checked headless: worker export with a title (fonts) and a song, the
+     page fallback (`Worker` removed), cancel (OPFS emptied), an error shown in the sheet. **Not
+     on Safari/iOS yet** (fonts in workers there are the open question). The sound mix is still
+     held in memory (~23 MB per minute);
    - Safari/iOS: AAC config (`aacLcAudioSpecificConfig`, WebKit 302253), OPFS `createWritable`;
    - variable-frame-rate phone videos;
    - ~~option to decode Immich's playback copy~~ done: `ExportSettings.source` ('fast', the

@@ -21,7 +21,8 @@
     type QualityId,
     type VideoCodecId,
   } from '@immich-video/media';
-  import { encodableCodecs, exportProject, type ExportStage } from '@immich-video/media/export';
+  import { encodableCodecs, type ExportStage } from '@immich-video/media/export';
+  import { runExport } from '@immich-video/media/export-run';
   import { formatTime, projectDuration, SECOND, type Project } from '@immich-video/timeline';
   import { untrack } from 'svelte';
   import { mdiClose, mdiDownload, mdiImageMultiple } from '@mdi/js';
@@ -207,7 +208,7 @@
       await lutLibrary.load();
       const missing = [...new Set(project.clips.filter((c) => c.color.lut && !lutLibrary.map.has(c.color.lut.id)).map((c) => c.color.lut!.name))];
       if (missing.length) warnings = [...warnings, `Not in this browser, so left out: the custom look${missing.length > 1 ? 's' : ''} ${missing.join(', ')}.`];
-      const { file, silent, release } = await exportProject(project, {
+      const { file, silent, release } = await runExport(project, {
         settings: chosen,
         signal,
         luts: lutLibrary.map,

@@ -7,8 +7,8 @@
 // alongside the pictures, a second at a time.
 //
 // The caller says where files come from (export doesn't know Immich), so this runs against any
-// server or local files. It runs on the page's thread for now: decoding and encoding happen on
-// the browser's media threads anyway, and the render is one GPU draw per frame.
+// server or local files. It runs in a worker (export-run.ts, export-worker.ts), or on the page
+// where a worker can't do it.
 import {
   ALL_FORMATS,
   AudioSample,
@@ -45,8 +45,10 @@ export interface ExportSources {
   copyUrl?(assetId: string): string;
   /** A photo clip's picture, upright. */
   image(assetId: string): Promise<ImageBitmap>;
-  /** The soundtracks' files, by soundtrackFileKey (every soundtrack's file is needed). */
+  /** The soundtracks' files, by soundtrackFileKey (every soundtrack's file is needed, here or in `songs`). */
   music: ReadonlyMap<string, Blob>;
+  /** Soundtrack files already decoded (decodeMusic), by soundtrackFileKey: a worker can't decode them. */
+  songs?: ReadonlyMap<string, Pcm>;
   /** An image overlay's photo, upright, with its transparency (the export closes it). */
   overlayImage?(assetId: string): Promise<ImageBitmap>;
   /** The overlay fonts, loaded before the first frame (text without them uses a fallback font). */
@@ -472,7 +474,8 @@ async function decodeRange(track: InputAudioTrack, from: number, to: number, sig
 }
 
 /** Decodes a whole audio file (a soundtrack's) with the browser's own decoder, at MIX_RATE. */
-async function decodeFile(file: Blob): Promise<Pcm> {
+/** A music file's sound. Needs WebAudio: on the page, not in a worker. */
+export async function decodeMusic(file: Blob): Promise<Pcm> {
   const ctx = new OfflineAudioContext(2, 1, MIX_RATE);
   const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
   return { channels: Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)), sampleRate: buffer.sampleRate };
@@ -495,7 +498,7 @@ export async function exportProject(edited: Project, { settings, sources, onProg
   const tries = accelerations(settings.acceleration);
   log('start', { userAgent: navigator.userAgent, settings, output: project.canvas, frames: frames.frameCount });
   if (!frames.frameCount) throw new Error('The project is empty.');
-  const missingSong = project.soundtracks.find((st) => !sources.music.has(soundtrackFileKey(st)));
+  const missingSong = project.soundtracks.find((st) => !sources.music.has(soundtrackFileKey(st)) && !sources.songs?.has(soundtrackFileKey(st)));
   if (missingSong) throw new Error(`The music file “${missingSong.name}” isn’t on this device.`);
   let stage: ExportStage = 'opening';
   const progress = (f: number, s: ExportStage) => {
@@ -577,8 +580,10 @@ export async function exportProject(edited: Project, { settings, sources, onProg
       const songs = new Map<string, Pcm>();
       for (const st of project.soundtracks) {
         const key = soundtrackFileKey(st);
+        const ready = sources.songs?.get(key);
         const file = sources.music.get(key);
-        if (file && !songs.has(key)) songs.set(key, await decodeFile(file));
+        if (ready) songs.set(key, ready);
+        else if (file && !songs.has(key)) songs.set(key, await decodeMusic(file));
         aborted(signal);
       }
       mix = mixProject(project, (id) => pcm.get(id) ?? null, (key) => songs.get(key) ?? null);

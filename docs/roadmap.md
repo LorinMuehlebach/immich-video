@@ -34,8 +34,8 @@ What to check:
 ## Phase 2: export
 
 - [x] `packages/media`: Mediabunny demux, decode, `FrameRenderer` on an OffscreenCanvas,
-      encode, mux (on the page's thread)
-- [ ] The same in a worker
+      encode, mux
+- [x] The same in a worker (on the page where a worker can't: no WebGL, WebCodecs or fonts there)
 - [x] Audio mix (resample to 48 kHz, `gainAt`, speed with the pitch kept, soundtrack)
 - [ ] AAC config fix checked on Safari
 - [x] Constant frame rate output (each output frame picks its source frame by time)
