@@ -18,11 +18,25 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 | Custom looks (`.cube` LUTs) | shader checked headless (inverting LUT, amount, missing table); **the Looks tab not tried by hand yet** |
 | `deploy/nginx.conf.template` | `nginx -t` passes |
 | Docker image, `deploy/local/compose.yml` | runs (Docker from the devcontainer goes to the host's root daemon; every `docker` call asks for approval) |
+| Immich 4.0.1 | works (local stack and an upgraded copy of the 3.4 one), headless Chromium |
 | Safari / iOS, Android | not tried |
 | Chaining immich-video → immich-raw → Immich | not tested |
 
 ### Latest changes
 
+- **Immich 4.0 checked** (2026-12-30, v4.0.1, `deploy/local/compose.v4.yml`: a second local stack
+  on :8091 with Postgres 19 / VectorChord 1.5): seed, login, the injected Edit video and Make a
+  video buttons (4.0's new CSP allows same-origin `inject.js`; the kit's buttons style through
+  `style.cssText`, not `<style>` tags), the editor through the production nginx front, filmstrip,
+  Add sheet, photo and text overlays, save with a revision, reload, export saved into Immich
+  (upload, date, stack, album, `last-render`), the previous export trashed, a trashed clip
+  shown as missing (4.0 still answers 400 for a gone asset). **Upgrade:** 4.0.1 on a copy of the
+  3.4 stack's volumes (Postgres 14 kept): migrations pass, stored projects byte-identical and
+  open the same; Edit video on an export opens its project. `@immich/sdk` stays 3.4.0 (the
+  endpoints used are unchanged). Manifest `immich: ['3.4', '4.0']`. Not checked: the plugin loader
+  (immich-plugins) on 4.0, and 4.0 behind an HTTPS proxy.
+  Harmless: the inject's lookup of `immich-video.render` on a plain video answers 400 (not
+  found) on both versions, which shows in the console.
 - **Stored projects are protected** (`readStored`, `saveConflict`, `toStored(project, revision)`
   in timeline/src/stored.ts, tested): a stored value this version can't read is `unreadable`
   ('newer' version, or 'damaged'), never `none`; `open()` stops with a message (damaged: a

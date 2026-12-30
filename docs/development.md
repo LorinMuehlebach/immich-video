@@ -1,6 +1,6 @@
 # Development
 
-Requirements: Node 22+ and an Immich 3.4 server to talk to.
+Requirements: Node 22+ and an Immich 3.4 or 4.0 server to talk to.
 
 ```sh
 npm install
@@ -19,6 +19,14 @@ A one-shot `seed` service creates the login and uploads three generated test cli
 docker compose -f deploy/local/compose.yml up -d --build   # start; rerun after changes
 docker compose -f deploy/local/compose.yml logs seed       # editor links for the test clips
 docker compose -f deploy/local/compose.yml down -v         # remove it all
+```
+
+**The same on Immich 4** (a separate project with its own data, on port 8091), to check both
+versions:
+
+```sh
+docker compose -f deploy/local/compose.yml -f deploy/local/compose.v4.yml -p immich-video-v4 up -d --build
+docker compose -f deploy/local/compose.yml -f deploy/local/compose.v4.yml -p immich-video-v4 down -v
 ```
 
 Open http://localhost:8089 and log in as `admin@example.com` / `video-editor-local`. Open a clip

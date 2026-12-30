@@ -50,7 +50,7 @@ only serves the editor's files.
 ## Installation
 
 You need:
-- Immich 3.4.x, run with Docker Compose;
+- Immich 3.4.x or 4.0.x, run with Docker Compose;
 - **HTTPS** (or `localhost`) for exporting: browsers give a page their video encoders only there.
   Editing works over plain HTTP too;
 - a current Chrome, Edge, Firefox, or Safari 26+ (iOS and macOS).
