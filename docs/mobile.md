@@ -3,7 +3,9 @@
 immich-video is built for phones first, and fits the screen it is on:
 
 - **Phones, and tablets held upright:** the picture and the play controls stay at the top; the
-  timeline and the tools scroll under them. The tool tabs stay in view as you scroll.
+  timeline and the tools scroll under them. The tool tabs stay in view as you scroll. The picture
+  takes the height the video's shape needs, at most half the screen, so a landscape video leaves
+  more room for the tools than a portrait one.
 - **Laptops, and tablets held sideways** (900 px wide or more): the picture with the timeline under
   it, the tools in a column on the right.
 

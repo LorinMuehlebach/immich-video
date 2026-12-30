@@ -69,4 +69,6 @@ What to check:
 - [x] Look thumbnails: each look drawn on the clip's current frame
 - [ ] Texture / clarity / dehaze (need blurred passes)
 - [ ] Ken Burns pans on photos
+- [ ] Custom crop: a shape of your own (e.g. 3:2, 21:9, typed in) for a clip's crop and the video
+      format, besides Original, 16:9, 9:16, 1:1 and 4:5
 - [x] Move `packages/kit` and the front container into **immich-plugins**

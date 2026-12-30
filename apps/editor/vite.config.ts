@@ -17,7 +17,7 @@ const version =
 
 /** The plugin manifest, read by immich-plugin-loader (immich-plugins: docs/plugin-contract.md). */
 const manifest = JSON.stringify(
-  { manifestVersion: 1, apiVersion: 1, name: NAME, title: 'Video editor', version, inject: 'inject.js', immich: ['3.4'], shortcut: { title: 'Video editor', url: '' } },
+  { manifestVersion: 1, apiVersion: 1, name: NAME, title: 'Video editor', version, inject: 'inject.js', immich: ['3.4', '4.0'], shortcut: { title: 'Video editor', url: '' } },
   null,
   2,
 );

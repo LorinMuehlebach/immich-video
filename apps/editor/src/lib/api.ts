@@ -10,7 +10,7 @@ import {
   updateAssetMetadata,
   type AssetResponseDto,
 } from '@immich/sdk';
-import { PROJECT_KEY, parseProject, toStored, type ClipAsset, type Project } from '@immich-video/timeline';
+import { PROJECT_KEY, readStored, toStored, type ClipAsset, type Project, type StoredRead } from '@immich-video/timeline';
 
 export function initApi(): void {
   // No API key: requests carry Immich's session cookie (same origin). The SDK's init() would set
@@ -73,17 +73,17 @@ export async function goneAssets(ids: readonly string[], concurrency = 6): Promi
   return gone;
 }
 
-/** The project stored on `anchorId`, or null when it has none (or one this version can't read). */
-export async function loadProject(anchorId: string): Promise<Project | null> {
+/** What is stored on `anchorId`: no project, a project (with its revision), or one this version can't read. */
+export async function loadStored(anchorId: string): Promise<StoredRead> {
   const items = await getAssetMetadata({ id: anchorId });
-  const item = items.find((i) => i.key === PROJECT_KEY);
-  return item ? parseProject(item.value) : null;
+  return readStored(items.find((i) => i.key === PROJECT_KEY)?.value);
 }
 
-export async function saveProject(project: Project): Promise<void> {
+/** Stores `project` on its anchor as `revision` (new on every save: see saveConflict). */
+export async function saveProject(project: Project, revision: string): Promise<void> {
   await updateAssetMetadata({
     id: project.anchorAssetId,
-    assetMetadataUpsertDto: { items: [{ key: PROJECT_KEY, value: toStored(project) }] },
+    assetMetadataUpsertDto: { items: [{ key: PROJECT_KEY, value: toStored(project, revision) }] },
   });
 }
 

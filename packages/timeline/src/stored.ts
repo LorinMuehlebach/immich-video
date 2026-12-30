@@ -183,9 +183,48 @@ export function parseProject(value: unknown): Project | null {
   };
 }
 
-/** The value to store (a plain JSON object; Immich's metadata values must be objects). */
-export function toStored(project: Project): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(project)) as Record<string, unknown>;
+/**
+ * The value to store (a plain JSON object; Immich's metadata values must be objects). `revision`:
+ * an id new on every save, to tell whether the stored project changed since it was read.
+ */
+export function toStored(project: Project, revision?: string): Record<string, unknown> {
+  const value = JSON.parse(JSON.stringify(project)) as Record<string, unknown>;
+  if (revision) value.revision = revision;
+  return value;
+}
+
+/** What an anchor's metadata holds under PROJECT_KEY. */
+export type StoredRead =
+  | { kind: 'none' }
+  | { kind: 'project'; project: Project; revision: string | null }
+  /**
+   * There is a project, but this version can't read it: saved by a newer editor ('newer'), or
+   * damaged. It must never be overwritten by a new one.
+   */
+  | { kind: 'unreadable'; reason: 'newer' | 'damaged' };
+
+/** Reads a stored value (undefined: the key isn't there). */
+export function readStored(value: unknown): StoredRead {
+  if (value === undefined || value === null) return { kind: 'none' };
+  const project = parseProject(value);
+  if (project) return { kind: 'project', project, revision: isObj(value) && typeof value.revision === 'string' ? value.revision : null };
+  const version = isObj(value) ? value.version : undefined;
+  return { kind: 'unreadable', reason: typeof version === 'number' && version > PROJECT_VERSION ? 'newer' : 'damaged' };
+}
+
+/** The stored project's revision (null: none, or from before revisions). */
+export const storedRevision = (read: StoredRead): string | null => (read.kind === 'project' ? read.revision : null);
+
+/**
+ * Whether saving over `now` (what is stored at the moment) would replace changes made since the
+ * editor read `base` (the revision it read or last saved; null for a project that wasn't stored).
+ * 'unreadable': never overwrite.
+ */
+export function saveConflict(base: { exists: boolean; revision: string | null }, now: StoredRead): 'none' | 'changed' | 'unreadable' {
+  if (now.kind === 'unreadable') return 'unreadable';
+  if (now.kind === 'none') return 'none';
+  if (!base.exists) return 'changed';
+  return now.revision === base.revision ? 'none' : 'changed';
 }
 
 export function parseRenderLink(value: unknown): RenderLink | null {

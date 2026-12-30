@@ -21,6 +21,7 @@
     moveOverlay,
     followProjectEnd,
     followTime,
+    saveConflict,
     splitOverlay,
     trimOverlay,
     moveSoundtrack,
@@ -46,7 +47,8 @@
   } from '@immich-video/timeline';
   import { untrack } from 'svelte';
   import { mdiAlertOutline, mdiClose, mdiContentSave, mdiContentSaveCheck, mdiExport, mdiPause, mdiPlay, mdiPlus, mdiRedo, mdiScissorsCutting, mdiStepBackward, mdiStepForward, mdiUndo } from '@mdi/js';
-  import { saveProject, type AssetInfo } from './lib/api.ts';
+  import { loadStored, saveProject, type AssetInfo } from './lib/api.ts';
+  import { clearDraft, draftDiffers, pruneDrafts, readDraft, writeDraft, type Draft } from './lib/draft.ts';
   import { History } from './lib/history.svelte.ts';
   import { newId } from './lib/id.ts';
   import { OpenError, open, type Opened } from './lib/open.ts';
@@ -60,6 +62,11 @@
 
   let opened = $state<Opened | null>(null);
   let loadError = $state('');
+  let loadAction = $state<{ label: string; href: string } | null>(null);
+  /** What is stored in Immich as far as this editor knows (see saveConflict): set on open and on each save. */
+  let base = $state.raw<Opened['base']>({ exists: false, revision: null, replacesDamaged: false });
+  /** A draft from an earlier visit with changes that weren't saved, offered for restoring. */
+  let draftOffer = $state.raw<Draft | null>(null);
   let history = $state<History | null>(null);
   let player = $state<Player | null>(null);
   let music = $state<MusicFiles | null>(null);
@@ -87,6 +94,11 @@
     (o) => {
       opened = o;
       missing = o.missing;
+      base = o.base;
+      pruneDrafts(localStorage);
+      const draft = readDraft(localStorage, o.project.anchorAssetId);
+      if (draft && draftDiffers(draft, o.project)) draftOffer = draft;
+      else if (draft) clearDraft(localStorage, o.project.anchorAssetId);
       const h = new History(o.project, o.saved);
       history = h;
       player = new Player(() => h.current);
@@ -99,6 +111,7 @@
     },
     (e) => {
       loadError = e instanceof OpenError ? e.message : `Could not open the project: ${e instanceof Error ? e.message : String(e)}`;
+      loadAction = e instanceof OpenError ? (e.action ?? null) : null;
     },
   );
 
@@ -346,12 +359,62 @@
     selectedId = firstId;
   }
 
+  // The draft: written shortly after each change while there are unsaved ones (not while an older
+  // draft waits to be restored or discarded), removed once saved.
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
+  function writeDraftNow() {
+    clearTimeout(draftTimer);
+    if (history?.dirty && !draftOffer) writeDraft(localStorage, history.current, base.revision);
+  }
+  $effect(() => {
+    const h = history;
+    if (!h || draftOffer) return;
+    const current = h.current;
+    clearTimeout(draftTimer);
+    if (!h.dirty) clearDraft(localStorage, current.anchorAssetId);
+    else draftTimer = setTimeout(writeDraftNow, 400);
+  });
+
+  function restoreDraft() {
+    const d = draftOffer;
+    if (!d || !history) return;
+    draftOffer = null;
+    commit(d.project);
+    void music?.restore(d.project.soundtracks);
+    if (!d.project.clips.some((c) => c.id === selectedId)) selectedId = d.project.clips[0]?.id ?? null;
+  }
+
+  function discardDraft() {
+    if (!draftOffer) return;
+    clearDraft(localStorage, draftOffer.project.anchorAssetId);
+    draftOffer = null;
+  }
+
   async function save() {
     if (!history || saving) return;
     saving = true;
     const snapshot = history.current;
     try {
-      await saveProject(snapshot);
+      // Never over a project saved elsewhere since this one was read, without asking; never over
+      // one this version can't read (unless the user chose to start over on a damaged one).
+      const now = await loadStored(snapshot.anchorAssetId);
+      const conflict = saveConflict(base, now);
+      if (conflict === 'unreadable' && !(base.replacesDamaged && now.kind === 'unreadable' && now.reason === 'damaged')) {
+        flash(
+          now.kind === 'unreadable' && now.reason === 'newer'
+            ? 'Not saved: a newer version of the editor saved this project meanwhile. Reload the page.'
+            : 'Not saved: the project in Immich can’t be read. Reload the page.',
+          8000,
+        );
+        return;
+      }
+      if (conflict === 'changed' && !confirm('This project was saved in Immich since you opened it (on another device or in another tab). Replace that with yours?')) {
+        flash('Not saved. Your changes stay in this browser until you save.', 6000);
+        return;
+      }
+      const revision = newId();
+      await saveProject(snapshot, revision);
+      base = { exists: true, revision, replacesDamaged: false };
       history.markSaved(snapshot);
       flash('Saved to Immich');
     } catch (e) {
@@ -362,10 +425,10 @@
   }
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  function flash(message: string) {
+  function flash(message: string, ms = 3000) {
     toast = message;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (toast = ''), 3000);
+    toastTimer = setTimeout(() => (toast = ''), ms);
   }
 
   function close() {
@@ -403,16 +466,22 @@
   }
 
   function onBeforeUnload(e: BeforeUnloadEvent) {
+    writeDraftNow();
     if (history?.dirty) e.preventDefault();
   }
 </script>
 
-<svelte:window onkeydown={onKey} onbeforeunload={onBeforeUnload} />
+<svelte:window onkeydown={onKey} onbeforeunload={onBeforeUnload} onpagehide={writeDraftNow} />
+<!-- Phones may drop a page in the background without warning: write the draft when it's hidden. -->
+<svelte:document onvisibilitychange={() => document.visibilityState === 'hidden' && writeDraftNow()} />
 
 {#if loadError}
   <div class="center">
     <p>{loadError}</p>
-    <button onclick={() => location.assign('/')}>Back to Immich</button>
+    <div class="actions">
+      {#if loadAction}<button onclick={() => loadAction && location.assign(loadAction.href)}>{loadAction.label}</button>{/if}
+      <button onclick={() => location.assign('/')}>Back to Immich</button>
+    </div>
   </div>
 {:else if !history || !player || !project || !opened}
   <div class="center"><p>Opening…</p></div>
@@ -432,18 +501,33 @@
       </button>
     </header>
 
-    {#if missingText}
-      <div class="missing" role="alert">
-        <Icon path={mdiAlertOutline} size={20} />
-        <span
-          >{missingText} {missingClipCount + missingPhotoCount === 1 ? 'uses a file' : 'use files'} that {missingClipCount + missingPhotoCount === 1
-            ? 'isn’t'
-            : 'aren’t'} in Immich any more (deleted, or in the trash).{allClipsMissing ? ' Add other clips before removing them.' : ''}</span
-        >
-        <button disabled={allClipsMissing && !missingPhotoCount} onclick={() => project && commit(removeMissing(project, missing))}>Remove</button>
+    {#if draftOffer || missingText}
+      <div class="alerts">
+        {#if draftOffer}
+          <div class="banner draft" role="alert">
+            <Icon path={mdiAlertOutline} size={20} />
+            <span
+              >Changes from {new Date(draftOffer.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} weren’t saved; they are kept in this
+              browser.{base.exists && draftOffer.base !== base.revision ? ' The project in Immich was saved since then.' : ''}</span
+            >
+            <button onclick={restoreDraft}>Restore</button>
+            <button onclick={discardDraft}>Discard</button>
+          </div>
+        {/if}
+      {#if missingText}
+        <div class="banner missing" role="alert">
+          <Icon path={mdiAlertOutline} size={20} />
+          <span
+            >{missingText} {missingClipCount + missingPhotoCount === 1 ? 'uses a file' : 'use files'} that {missingClipCount + missingPhotoCount === 1
+              ? 'isn’t'
+              : 'aren’t'} in Immich any more (deleted, or in the trash).{allClipsMissing ? ' Add other clips before removing them.' : ''}</span
+          >
+          <button disabled={allClipsMissing && !missingPhotoCount} onclick={() => project && commit(removeMissing(project, missing))}>Remove</button>
+        </div>
+      {/if}
       </div>
     {/if}
-    <main class="stage">
+    <main class="stage" style:--aspect={project.canvas.width / project.canvas.height}>
       <Preview
         {player}
         {project}
@@ -459,7 +543,7 @@
 
       <div class="transport">
         <button class="icon" onclick={() => (adding = true)} aria-label="Add clips"><Icon path={mdiPlus} /></button>
-        <span class="time">{formatTime(player.time, 2)} / {formatTime(player.duration)}</span>
+        <span class="time"><span>{formatTime(player.time, 2)}</span><span class="dur">{` / ${formatTime(player.duration)}`}</span></span>
         <button class="icon" onclick={() => stepFrame(-1)} aria-label="Previous frame" title="Previous frame (←)"><Icon path={mdiStepBackward} /></button>
         <button class="play" onclick={() => player?.toggle()} aria-label={player.playing ? 'Pause' : 'Play'}>
           <Icon path={player.playing ? mdiPause : mdiPlay} size={32} />
@@ -595,11 +679,13 @@
   /* Phones: one column. The picture and the transport stay put at the top; the timeline and the
      tools under them scroll up and down together. Laptops and tablets held sideways: the tools in
      a column on the right, only the timeline under the picture. */
+  /* The picture as tall as the video's shape needs at the full width (plus the transport, 64 px),
+     at most half the screen: a landscape video leaves the tools more room than a portrait one. */
   .stage {
     flex: none;
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
-    height: 50dvh;
+    height: min(50dvh, calc(100vw / var(--aspect, 1) + 64px));
   }
   .lower {
     flex: 1;
@@ -685,6 +771,21 @@
     font-variant-numeric: tabular-nums;
     color: var(--muted);
     font-size: 13px;
+    white-space: nowrap;
+  }
+  /* Narrow phones: the length goes under the time (on one line it wrapped into three). */
+  @media (max-width: 480px) {
+    .transport {
+      gap: 4px;
+    }
+    .time {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.25;
+    }
+    .dur {
+      font-size: 11px;
+    }
   }
   .play {
     width: 56px;
@@ -693,6 +794,10 @@
     padding: 0;
     background: var(--text);
     color: var(--bg);
+  }
+  .center .actions {
+    display: flex;
+    gap: 8px;
   }
   .center {
     height: 100%;
@@ -704,7 +809,7 @@
     padding: 24px;
     text-align: center;
   }
-  .missing {
+  .banner {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -713,16 +818,20 @@
     background: #4a3a10;
     color: #ffe2a8;
   }
-  .missing span {
+  .banner.draft {
+    background: #1d3a5c;
+    color: #cfe3ff;
+  }
+  .banner span {
     flex: 1;
   }
-  .missing button {
+  .banner button {
     min-height: 32px;
     padding: 4px 12px;
     font-size: 13px;
   }
   @media (min-width: 900px) and (orientation: landscape) {
-    .missing {
+    .alerts {
       grid-area: warn;
     }
   }

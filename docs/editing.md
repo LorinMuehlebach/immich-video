@@ -96,8 +96,9 @@ open. If every clip's file is gone, add other clips first.
 ## Undo, redo and saving
 
 Every change can be undone: the arrows at the top, Ctrl+Z / ⌘Z to undo, Ctrl+Shift+Z or Ctrl+Y to
-redo. Dragging a slider or a handle is one step. **Save** stores the project in Immich
-([Getting started](getting-started.md#3-save)).
+redo. Dragging a slider or a handle is one step. The undo history lasts while the editor is
+open; it isn't saved with the project. **Save** stores the project in Immich, and unsaved changes
+are kept in this browser until then ([Getting started](getting-started.md#3-save)).
 
 ## Keyboard shortcuts
 

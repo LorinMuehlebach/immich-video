@@ -1,0 +1,23 @@
+# The local test stack on Immich 4, as a separate project (its own volumes, port 8091), to check
+# compatibility next to the 3.4 one:
+#
+#   docker compose -f deploy/local/compose.yml -f deploy/local/compose.v4.yml -p immich-video-v4 up -d --build
+#   docker compose -f deploy/local/compose.yml -f deploy/local/compose.v4.yml -p immich-video-v4 down -v
+#
+# Images as in Immich v4.0.1's docker/docker-compose.yml.
+services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:v4.0.1
+
+  database:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+
+  immich-video:
+    ports: !override
+      - target: 80
+        published: '${LOCAL_PORT:-8091}'
+        host_ip: '${LOCAL_BIND:-127.0.0.1}'
+
+  seed:
+    environment:
+      LOCAL_PORT: ${LOCAL_PORT:-8091}

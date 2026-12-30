@@ -14,7 +14,8 @@ Your reverse proxy, the mobile apps and other clients keep working as before in 
 
 ## Requirements
 
-- **Immich 3.4.x,** run with Docker Compose.
+- **Immich 3.4.x or 4.0.x,** run with Docker Compose. Upgrading Immich from 3.4 to 4.0 keeps the
+  projects: they are in the assets' metadata, which the upgrade carries over unchanged.
 - **HTTPS for exporting.** Browsers give a page their video encoders (WebCodecs) only over HTTPS or
   on `localhost`. Over plain HTTP (`http://192.168.x.x:2283`) you can edit and save projects, but
   not export. Put Immich behind a reverse proxy with a certificate, as Immich's own docs describe.
@@ -104,7 +105,7 @@ docker compose pull immich-video
 docker compose up -d
 ```
 
-`:latest` follows the main branch; a version tag (`:0.2.0`) stays put. Projects are stored in
+`:latest` follows the main branch; a version tag (`:0.3.0`) stays put. Projects are stored in
 Immich, so updating or replacing the container loses nothing.
 
 ## Building the image yourself

@@ -18,10 +18,42 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 | Custom looks (`.cube` LUTs) | shader checked headless (inverting LUT, amount, missing table); **the Looks tab not tried by hand yet** |
 | `deploy/nginx.conf.template` | `nginx -t` passes |
 | Docker image, `deploy/local/compose.yml` | runs (Docker from the devcontainer goes to the host's root daemon; every `docker` call asks for approval) |
+| Immich 4.0.1 | works (local stack and an upgraded copy of the 3.4 one), headless Chromium |
 | Safari / iOS, Android | not tried |
 | Chaining immich-video → immich-raw → Immich | not tested |
 
 ### Latest changes
+
+- **Phone layout:** the stage's height follows the canvas shape (`--aspect` on `.stage`:
+  `min(50dvh, 100vw / aspect + 64px)`), so landscape videos lose the black bars and the tools
+  gain ~140 px; under 480 px the time shows its length on a second line (it wrapped into three);
+  chip rows (speed, crop shapes, fonts, animations) wrap instead of scrolling sideways, which hid
+  the active chip.
+- **Immich 4.0 checked** (2026-12-30, v4.0.1, `deploy/local/compose.v4.yml`: a second local stack
+  on :8091 with Postgres 19 / VectorChord 1.5): seed, login, the injected Edit video and Make a
+  video buttons (4.0's new CSP allows same-origin `inject.js`; the kit's buttons style through
+  `style.cssText`, not `<style>` tags), the editor through the production nginx front, filmstrip,
+  Add sheet, photo and text overlays, save with a revision, reload, export saved into Immich
+  (upload, date, stack, album, `last-render`), the previous export trashed, a trashed clip
+  shown as missing (4.0 still answers 400 for a gone asset). **Upgrade:** 4.0.1 on a copy of the
+  3.4 stack's volumes (Postgres 14 kept): migrations pass, stored projects byte-identical and
+  open the same; Edit video on an export opens its project. `@immich/sdk` stays 3.4.0 (the
+  endpoints used are unchanged). Manifest `immich: ['3.4', '4.0']`. Not checked: the plugin loader
+  (immich-plugins) on 4.0, and 4.0 behind an HTTPS proxy.
+  Harmless: the inject's lookup of `immich-video.render` on a plain video answers 400 (not
+  found) on both versions, which shows in the console.
+- **Stored projects are protected** (`readStored`, `saveConflict`, `toStored(project, revision)`
+  in timeline/src/stored.ts, tested): a stored value this version can't read is `unreadable`
+  ('newer' version, or 'damaged'), never `none`; `open()` stops with a message (damaged: a
+  "Start over" link, `?replace=damaged`). Each save writes a new `revision`; Save rereads Immich
+  first and asks before replacing a project saved elsewhere since (two devices or tabs; an older
+  editor, which drops `revision`, counts as a change), and never saves over an unreadable one.
+- **Local draft** (`lib/draft.ts`, tested): the on-screen project in `localStorage`
+  (`immich-video.draft.<anchor>`, 400 ms after each change, also on `pagehide` and when the page is
+  hidden) while there are unsaved changes; cleared on save; a blue bar offers Restore / Discard on
+  open; drafts older than 30 days are dropped. The undo history stays in the session.
+  Checked headless: reload → Restore (undoable) / Discard, two tabs (dismiss and accept), newer and
+  damaged projects (mocked), restoring a clip with a look.
 
 - **Export progress as a notification in an installed web app** (`display-mode` standalone,
   fullscreen, minimal-ui or window-controls-overlay, or iOS `navigator.standalone`):
@@ -121,7 +153,8 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ## Local test setup
 
-- **Immich:** http://localhost:8089, `admin@example.com` / `video-editor-local`
+- **Immich:** http://localhost:8089 (`LOCAL_PORT=8090` when 8089 is taken on the host, as on
+  2026-12-30; then `IMMICH_URL=http://localhost:8090` for the dev server), `admin@example.com` / `video-editor-local`
   (`docker compose -f deploy/local/compose.yml up -d --build immich-video` after changes).
 - **Dev server:** `IMMICH_URL=http://localhost:8089 npm run dev` → http://localhost:5174/immich-video/.
   No API key needed: log in at :8089 first, the cookie works on :5174 too.
@@ -344,6 +377,11 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 - **The preview plays Immich's transcoded copy** (upright H.264); the export decodes the
   originals (rotation flag handled by Mediabunny's `CanvasSink`).
 - **Times are integer microseconds everywhere.** Convert only at the edges.
+- **Keep projects out of deep `$state`:** a proxied project breaks `structuredClone` in
+  `effectiveColor` (DataCloneError in Preview's effect). History and the draft offer use
+  `$state.raw`.
+- **A new field older editors would silently drop on save** (as 0.1.0 drops overlays) needs a
+  `PROJECT_VERSION` bump: older editors then see the project as 'newer' and leave it alone.
 - **Shell:** `pkill -f <pattern>` / `pgrep -f … | xargs kill` can match and kill its own shell
   (exit 144); match with a bracket trick (`pgrep -f "vit[e]"`).
 
