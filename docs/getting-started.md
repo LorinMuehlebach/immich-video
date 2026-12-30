@@ -56,6 +56,19 @@ the songs; the clips themselves stay where they are in Immich, unchanged.
 
 Closing the editor (✕) or the tab with unsaved changes asks first.
 
+**Unsaved changes are kept in this browser** as you work, so nothing is lost when the tab closes
+or a phone drops the page in the background. Next time you open the project here, a bar offers
+**Restore** (the changes come back, not yet saved) or **Discard**. Saving clears them.
+
+**The same project on two devices or tabs:** if it was saved somewhere else after you opened it,
+**Save** asks before replacing that version with yours. Say no, and your changes stay in this
+browser until you save.
+
+**A project the editor can't read** is left alone, never replaced:
+- saved by a **newer version** of the editor: reload the page (or update immich-video on the
+  server) to get that version;
+- **damaged:** the editor says so and offers **Start over**, which replaces it when you save.
+
 Songs from your device are not uploaded to Immich (Immich doesn't take audio files). The project
 remembers which song goes where, and this browser keeps the file; on another device you pick the
 same file again ([Sound and music](sound.md#songs-on-another-device)).

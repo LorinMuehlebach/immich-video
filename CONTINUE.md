@@ -23,6 +23,19 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ### Latest changes
 
+- **Stored projects are protected** (`readStored`, `saveConflict`, `toStored(project, revision)`
+  in timeline/src/stored.ts, tested): a stored value this version can't read is `unreadable`
+  ('newer' version, or 'damaged'), never `none`; `open()` stops with a message (damaged: a
+  "Start over" link, `?replace=damaged`). Each save writes a new `revision`; Save rereads Immich
+  first and asks before replacing a project saved elsewhere since (two devices or tabs; an older
+  editor, which drops `revision`, counts as a change), and never saves over an unreadable one.
+- **Local draft** (`lib/draft.ts`, tested): the on-screen project in `localStorage`
+  (`immich-video.draft.<anchor>`, 400 ms after each change, also on `pagehide` and when the page is
+  hidden) while there are unsaved changes; cleared on save; a blue bar offers Restore / Discard on
+  open; drafts older than 30 days are dropped. The undo history stays in the session.
+  Checked headless: reload → Restore (undoable) / Discard, two tabs (dismiss and accept), newer and
+  damaged projects (mocked), restoring a clip with a look.
+
 - **Export progress as a notification in an installed web app** (`display-mode` standalone,
   fullscreen, minimal-ui or window-controls-overlay, or iOS `navigator.standalone`):
   `lib/export-notice.ts` asks for permission on the Export click and shows a text bar
@@ -121,7 +134,8 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ## Local test setup
 
-- **Immich:** http://localhost:8089, `admin@example.com` / `video-editor-local`
+- **Immich:** http://localhost:8089 (`LOCAL_PORT=8090` when 8089 is taken on the host, as on
+  2026-12-30; then `IMMICH_URL=http://localhost:8090` for the dev server), `admin@example.com` / `video-editor-local`
   (`docker compose -f deploy/local/compose.yml up -d --build immich-video` after changes).
 - **Dev server:** `IMMICH_URL=http://localhost:8089 npm run dev` → http://localhost:5174/immich-video/.
   No API key needed: log in at :8089 first, the cookie works on :5174 too.
@@ -344,6 +358,11 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 - **The preview plays Immich's transcoded copy** (upright H.264); the export decodes the
   originals (rotation flag handled by Mediabunny's `CanvasSink`).
 - **Times are integer microseconds everywhere.** Convert only at the edges.
+- **Keep projects out of deep `$state`:** a proxied project breaks `structuredClone` in
+  `effectiveColor` (DataCloneError in Preview's effect). History and the draft offer use
+  `$state.raw`.
+- **A new field older editors would silently drop on save** (as 0.1.0 drops overlays) needs a
+  `PROJECT_VERSION` bump: older editors then see the project as 'newer' and leave it alone.
 - **Shell:** `pkill -f <pattern>` / `pgrep -f … | xargs kill` can match and kill its own shell
   (exit 144); match with a bracket trick (`pgrep -f "vit[e]"`).
 

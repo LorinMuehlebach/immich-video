@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createProject, insertClip, newClip, SECOND } from './index.ts';
-import { parseProject, parseRenderLink, projectAssetIds, toStored } from './stored.ts';
+import { parseProject, parseRenderLink, projectAssetIds, readStored, saveConflict, storedRevision, toStored } from './stored.ts';
 import { formatTime, snapToFrame, stepFrames } from './frames.ts';
 
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -12,6 +12,44 @@ function sample() {
   const p = createProject({ assetId: A, kind: 'video', duration: 8 * SECOND, width: 1920, height: 1080 }, newId);
   return insertClip(p, newClip(newId(), { assetId: B, kind: 'image' }));
 }
+
+describe('readStored', () => {
+  it('tells no project, a project and its revision apart', () => {
+    expect(readStored(undefined)).toEqual({ kind: 'none' });
+    const p = sample();
+    expect(readStored(toStored(p, 'r1'))).toEqual({ kind: 'project', project: p, revision: 'r1' });
+    // From before revisions.
+    expect(storedRevision(readStored(toStored(p)))).toBeNull();
+  });
+
+  it('marks a project it can’t read as unreadable, never as none', () => {
+    expect(readStored({ ...toStored(sample()), version: 2 })).toEqual({ kind: 'unreadable', reason: 'newer' });
+    expect(readStored({ ...toStored(sample()), anchorAssetId: 'x' })).toEqual({ kind: 'unreadable', reason: 'damaged' });
+    expect(readStored('garbage')).toEqual({ kind: 'unreadable', reason: 'damaged' });
+    expect(readStored({ version: 0 })).toEqual({ kind: 'unreadable', reason: 'damaged' });
+  });
+});
+
+describe('saveConflict', () => {
+  const stored = (revision?: string) => readStored(toStored(sample(), revision));
+  it('saves over the revision it read', () => {
+    expect(saveConflict({ exists: true, revision: 'r1' }, stored('r1'))).toBe('none');
+    expect(saveConflict({ exists: true, revision: null }, stored())).toBe('none');
+    // Removed meanwhile: nothing to replace.
+    expect(saveConflict({ exists: true, revision: 'r1' }, { kind: 'none' })).toBe('none');
+    expect(saveConflict({ exists: false, revision: null }, { kind: 'none' })).toBe('none');
+  });
+  it('sees a save from elsewhere', () => {
+    expect(saveConflict({ exists: true, revision: 'r1' }, stored('r2'))).toBe('changed');
+    // An older editor saved it (it drops the revision).
+    expect(saveConflict({ exists: true, revision: 'r1' }, stored())).toBe('changed');
+    // A new project, but one was stored meanwhile (another tab or device).
+    expect(saveConflict({ exists: false, revision: null }, stored('r9'))).toBe('changed');
+  });
+  it('never saves over a project it can’t read', () => {
+    expect(saveConflict({ exists: true, revision: 'r1' }, { kind: 'unreadable', reason: 'newer' })).toBe('unreadable');
+  });
+});
 
 describe('parseProject', () => {
   it('round-trips a project', () => {
