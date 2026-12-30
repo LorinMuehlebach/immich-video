@@ -105,7 +105,7 @@ docker compose pull immich-video
 docker compose up -d
 ```
 
-`:latest` follows the main branch; a version tag (`:0.2.0`) stays put. Projects are stored in
+`:latest` follows the main branch; a version tag (`:0.3.0`) stays put. Projects are stored in
 Immich, so updating or replacing the container loses nothing.
 
 ## Building the image yourself
