@@ -71,7 +71,9 @@ are the in and out animations. When there are none yet, **Add text** on the empt
 ## Tips
 
 - For a 9:16 video for Reels or TikTok, set the video format first (**Crop → Video format → 9:16**),
-  then place the texts. Keep them away from the bottom and right edges, where the apps put their
-  buttons.
+  then place the texts. On the Text tab, tall videos show a dashed frame on the picture, with the
+  outside dimmed and **TikTok / Reels buttons** in the bottom band: keep texts inside the frame,
+  where the apps don't put their buttons and captions. The frame is only a guide; it isn't
+  exported.
 - A logo in a corner: **Add photo**, a PNG with a transparent background, then scale it down and
   drag it to the corner. **Opacity** around 70 % makes it less loud.

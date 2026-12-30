@@ -5,9 +5,10 @@
 ```
 apps/editor        Svelte 5 app served at /immich-video/ (touch-first UI)
 packages/timeline  The project model and its operations. Pure TypeScript, heavily tested.
-packages/render    WebGL2 frame renderer (crop, rotation, flip, straighten, colour). The same
-                   shader for the preview and the export.
-packages/media     Capability probing, export codec choice, AAC config. Decode/encode/mux next.
+packages/render    WebGL2 frame renderer (crop, rotation, flip, straighten, colour, LUTs,
+                   overlays). The same shaders for the preview and the export.
+packages/media     Capability probing and the export: decode, render, mix, encode, mux, in a
+                   worker where the browser can.
 packages/inject    The script added to Immich's pages ("Edit video", "Make a video"): one
                    registerPlugin call. @immich-frontend-plugins/kit (from the immich-plugins repo)
                    places the buttons.
@@ -38,12 +39,28 @@ deploy/            Dockerfile and nginx template.
 - **Immutable operations.** Each operation in `ops.ts` returns a new project, so undo is a list
   of projects (`apps/editor/src/lib/history.svelte.ts`). A slider drag counts as one undo step
   (changes with the same key are merged).
-- **Stored in Immich.**
-  - The project is saved as JSON in the anchor asset's metadata (`immich-video.project`).
-  - `parseProject` checks and clamps everything it reads, so a stored value from another version
-    or a hand edit can't break the editor.
-  - A rendered video will carry `immich-video.render = { anchorAssetId }`, so its Edit button
-    opens the project.
+- **Texts and photos over the video** (`overlays.ts`): `project.overlays`, each with its own
+  `start`/`end` on the timeline like a song (it doesn't move with the clips), a centre `x`/`y`
+  (0..1 of the canvas), a `size` (fraction of the short edge), `rotate`, `opacity`, and an in and
+  an out animation. Array order is drawing order. `overlayStateAt` gives the animated state for
+  the preview and the export alike. An overlay that reaches the project's end keeps reaching it
+  when the video gets longer or shorter (`followProjectEnd`). Photos use the Immich original
+  (thumbnails lose PNG transparency).
+- **Stored in Immich** (`stored.ts`).
+  - The project is saved as JSON in the anchor asset's metadata (`immich-video.project`), not
+    in a sidecar file. The anchor is the first file opened.
+  - `parseProject` checks and clamps everything it reads, so a hand edit can't break the
+    editor. A stored value this version can't read is `unreadable` ('newer' or 'damaged'),
+    never treated as no project, and is never saved over.
+  - Each save writes a new `revision`. Save rereads Immich first and asks before replacing a
+    project saved elsewhere since (another device or tab).
+  - A new field that older editors would silently drop on save needs a `PROJECT_VERSION` bump,
+    so older editors see the project as 'newer' and leave it alone.
+  - An export carries `immich-video.render = { anchorAssetId, renderedAt, app }`, so its Edit
+    button opens the project; the anchor carries `immich-video.last-render = { assetId,
+    renderedAt }`.
+  - Unsaved changes are kept in `localStorage` as a draft (`apps/editor/src/lib/draft.ts`) until
+    they are saved or discarded.
 
 ## Preview
 
@@ -55,6 +72,10 @@ deploy/            Dockerfile and nginx template.
 - **Drawing:** each frame goes through `FrameRenderer` (WebGL2) with the clip's look. In a
   transition it draws two layers: the incoming clip blended over the outgoing one, or faded
   through a colour. Each layer keeps its texture slot, so a seeking clip redraws its last frame.
+- **Overlays:** an `OverlayRasterizer` draws each overlay once into a bitmap (2D canvas
+  `fillText`, cached by content) and `FrameRenderer.drawOverlays` composites it after the clip
+  layers, not colour-graded. The fonts are self-hosted and loaded only once the project has text.
+  The handles are a DOM layer over the canvas (`OverlayHandles.svelte`).
 - **Sound:** audio runs through WebAudio, one `GainNode` per element. It has to: iOS ignores
   `HTMLMediaElement.volume`. The gain comes from `clipGainAt()` / `soundtrackGainAt()`, the
   same functions the export uses. Each soundtrack plays in an audio element of its own, kept
@@ -88,11 +109,14 @@ albums as the anchor, stacked in front of it, `immich-video.render` on the expor
 
 The design:
 
-1. **Decode:** `VideoDecoder` reads the original from Immich, with the transcoded copy as the
-   fallback where the device can't decode the original (for example HEVC on some Android
-   devices).
-2. **Render:** the same `FrameRenderer`, on an `OffscreenCanvas` in a worker. Each result is
-   wrapped as `new VideoFrame(canvas)`.
+1. **Decode:** `VideoDecoder` reads the original from Immich, or Immich's playback copy when it
+   has enough pixels for the output (the "fast" source, `copyIsEnough`) or the device can't
+   decode the original (for example HEVC on some Android devices).
+2. **Render:** the same `FrameRenderer`, on an `OffscreenCanvas` in a worker
+   (`export-worker.ts`, driven by `runExport`). The page prepares photos, overlay photos and the
+   decoded music (OfflineAudioContext isn't in workers). Where the worker lacks OffscreenCanvas
+   WebGL 2, WebCodecs or fonts, the page exports itself. Frames leave WebGL by whichever way
+   `FrameGrabber` found to work on this GPU.
 3. **Encode:** `VideoEncoder`, preferring hardware: H.264 by default, HEVC if chosen.
 4. **Audio:** decode, mix with `gainAt`, then `AudioEncoder` (AAC, or Opus where AAC is
    missing). The AAC config is written by `aacLcAudioSpecificConfig` because of Safari's bad
@@ -103,5 +127,21 @@ The design:
 
 Things the export has to get right on phones:
 - Keep only a few frames in flight; close every `VideoFrame` right away.
+- Stream the file to OPFS (memory where it is missing).
 - Hold a screen Wake Lock while exporting.
-- Tell the user that leaving the tab pauses the export on iOS.
+- Tell the user that leaving the tab pauses the export on phones and tablets.
+
+## Decisions
+
+- **Every device, including iOS Safari 26+.** Performance comes first. A separate iOS encode
+  path only as a last resort.
+- **Everything runs in the browser.** The container only serves files; videos never go to a
+  server of ours.
+- **Colour follows immich-raw:** Lightroom's controls and ranges, OKLab bands and wheels. The
+  movie looks are built from those controls, not from third-party LUTs.
+- **Songs come from the device** and stay in the browser (Immich rejects audio uploads). The mix
+  is the songs' volume plus each clip's volume.
+- **Installed behind immich-plugin-loader** next to immich-raw; the shared plugin code is
+  `@immich-frontend-plugins/kit` from the immich-plugins repo.
+- **Same stack as immich-raw:** Svelte 5, Vite, Vitest, `@immich/sdk`, Mediabunny (pinned
+  exact), AGPL-3.0.

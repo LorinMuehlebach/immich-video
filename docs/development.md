@@ -50,7 +50,11 @@ device report.
 
 To test on a phone on the same network, start Vite with `--host` and open the computer's address.
 WebCodecs needs a secure context, though, so the export tests need HTTPS, for example through
-the DuckDNS/Caddy setup from immich-raw.
+the HTTPS image of [immich-plugins](https://github.com/LorinMuehlebach/immich-plugins/blob/main/deploy/https/README.md).
+
+Without an API key: log in to the local stack (http://localhost:8089) first; its session cookie
+works on the dev server's port too. Restart the dev server after changing a package's `exports`
+in `package.json` (Vite caches them).
 
 ## Headless Chromium on the GPU (devcontainer)
 
@@ -66,11 +70,11 @@ Mesa installed):
 
 ### Setting up the browser (after a container rebuild)
 
-No Playwright here: use `playwright-core` from `/projects/immich-plugins` (`createRequire` on its
-`package.json`). Its headless shell and the system libraries it needs:
+No Playwright here: use `playwright-core` from a checkout of immich-plugins next to this one
+(`createRequire` on its `package.json`). Its headless shell and the system libraries it needs:
 
 ```sh
-(cd /projects/immich-plugins && node node_modules/playwright-core/cli.js install chromium-headless-shell)
+(cd ../immich-plugins && node node_modules/playwright-core/cli.js install chromium-headless-shell)
 sudo apt-get install -y libatk1.0-0t64 libatk-bridge2.0-0t64 libdbus-1-3 libxcomposite1 \
   libxdamage1 libxfixes3 libxrandr2 libasound2t64 libatspi2.0-0t64
 ```
@@ -99,11 +103,42 @@ Log in with `POST http://localhost:8089/api/auth/login` and add its `accessToken
 ## Conventions
 
 - **Keep `packages/timeline` pure:** no DOM, no fetch. Every operation gets a test.
-- **Shared plugin code lives in immich-plugins** (`@immich-frontend-plugins/kit`). Until kit 0.1 is on
-  npm it is linked from a checkout next to this one (`../immich-plugins`).
+- **Shared plugin code lives in immich-plugins** (`@immich-frontend-plugins/kit`, from npm).
+  Change it there; the contract is its
+  [plugin-contract.md](https://github.com/LorinMuehlebach/immich-plugins/blob/main/docs/plugin-contract.md)
+  (manifest v1, `registerPlugin` apiVersion 1).
 - **Keep times in microseconds**, and convert only at the edges: `<video>.currentTime` and
   Immich's milliseconds.
 - **Touch first:**
   - every control at least 44 px;
   - no hover-only actions;
   - test on a phone before calling a UI change done.
+
+## Pitfalls
+
+- **`isConfigSupported` can say yes and the codec still fail on the first frame.** Test with
+  real frames before trusting it (`workingEncoder`, `workingDecoder`).
+- **Chromium on some desktop GPUs refuses `new VideoFrame(imageBitmap)`** from a WebGL canvas;
+  headless Chromium doesn't. `FrameGrabber` (export.ts) probes four ways with a test frame and
+  keeps the first that works.
+- **Firefox uploads a `<video>` to WebGL without the file's rotation** (while `videoWidth/Height`
+  are upright). `videoRotationIgnored()` probes this once; where it is ignored the player passes
+  each video's rotation to the shader.
+- **Svelte effects that call into `Player` must wrap the call in `untrack()`** (it reads `time`
+  every frame). An effect that writes state its own `$derived` inputs depend on loops: key it on
+  a primitive (see the codec probe in `ExportSheet.svelte`).
+- **Keep projects out of deep `$state`:** a proxied project breaks `structuredClone`. History and
+  the draft use `$state.raw`.
+- **Don't call `init()` from `@immich/sdk`:** it sends an empty `x-api-key` header.
+- **`crypto.randomUUID` only exists on HTTPS.** Use `lib/id.ts`.
+- **Use WebAudio for volume:** iOS ignores `HTMLMediaElement.volume`. The `AudioContext` is
+  created on the first Play tap.
+- **The preview plays Immich's transcoded copy** (upright H.264); the export decodes the
+  originals (rotation handled by Mediabunny).
+- **Immich answers 400 for a deleted asset** (3.4 and 4.0); 403/404 and `isTrashed` count as
+  missing too, network errors don't.
+- **Reading a video's sound means reading the whole file:** Immich's copies interleave sound and
+  picture packet by packet, so the waveforms stream each file once (skipped over 300 MB and on
+  Data Saver or cellular) and keep the result in IndexedDB.
+- **`pkill -f <pattern>` can match its own shell.** Match with a bracket trick
+  (`pgrep -f "vit[e]"`).
