@@ -24,6 +24,11 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ### Latest changes
 
+- **Phone layout:** the stage's height follows the canvas shape (`--aspect` on `.stage`:
+  `min(50dvh, 100vw / aspect + 64px)`), so landscape videos lose the black bars and the tools
+  gain ~140 px; under 480 px the time shows its length on a second line (it wrapped into three);
+  chip rows (speed, crop shapes, fonts, animations) wrap instead of scrolling sideways, which hid
+  the active chip.
 - **Immich 4.0 checked** (2026-12-30, v4.0.1, `deploy/local/compose.v4.yml`: a second local stack
   on :8091 with Postgres 19 / VectorChord 1.5): seed, login, the injected Edit video and Make a
   video buttons (4.0's new CSP allows same-origin `inject.js`; the kit's buttons style through

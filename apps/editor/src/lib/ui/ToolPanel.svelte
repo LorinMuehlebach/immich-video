@@ -426,10 +426,11 @@
     font-size: 13px;
     margin-top: 6px;
   }
+  /* Rows of choices wrap: scrolled sideways, they hid choices (the active one too). */
   .chips {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
-    overflow-x: auto;
   }
   .chips button {
     flex: none;

@@ -527,7 +527,7 @@
       {/if}
       </div>
     {/if}
-    <main class="stage">
+    <main class="stage" style:--aspect={project.canvas.width / project.canvas.height}>
       <Preview
         {player}
         {project}
@@ -543,7 +543,7 @@
 
       <div class="transport">
         <button class="icon" onclick={() => (adding = true)} aria-label="Add clips"><Icon path={mdiPlus} /></button>
-        <span class="time">{formatTime(player.time, 2)} / {formatTime(player.duration)}</span>
+        <span class="time"><span>{formatTime(player.time, 2)}</span><span class="dur">{` / ${formatTime(player.duration)}`}</span></span>
         <button class="icon" onclick={() => stepFrame(-1)} aria-label="Previous frame" title="Previous frame (←)"><Icon path={mdiStepBackward} /></button>
         <button class="play" onclick={() => player?.toggle()} aria-label={player.playing ? 'Pause' : 'Play'}>
           <Icon path={player.playing ? mdiPause : mdiPlay} size={32} />
@@ -679,11 +679,13 @@
   /* Phones: one column. The picture and the transport stay put at the top; the timeline and the
      tools under them scroll up and down together. Laptops and tablets held sideways: the tools in
      a column on the right, only the timeline under the picture. */
+  /* The picture as tall as the video's shape needs at the full width (plus the transport, 64 px),
+     at most half the screen: a landscape video leaves the tools more room than a portrait one. */
   .stage {
     flex: none;
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
-    height: 50dvh;
+    height: min(50dvh, calc(100vw / var(--aspect, 1) + 64px));
   }
   .lower {
     flex: 1;
@@ -769,6 +771,21 @@
     font-variant-numeric: tabular-nums;
     color: var(--muted);
     font-size: 13px;
+    white-space: nowrap;
+  }
+  /* Narrow phones: the length goes under the time (on one line it wrapped into three). */
+  @media (max-width: 480px) {
+    .transport {
+      gap: 4px;
+    }
+    .time {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.25;
+    }
+    .dur {
+      font-size: 11px;
+    }
   }
   .play {
     width: 56px;
