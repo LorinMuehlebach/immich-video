@@ -8,7 +8,12 @@ The **Audio** tab works on the selected video clip (photos have no sound):
 - **Volume:** 0–200 %;
 - **Fade in** and **Fade out:** up to 5 s, or half the clip.
 
-On the timeline, under each clip, its sound is drawn as its level. Tap it to select the clip and
+On the timeline, under each clip, its sound is drawn as a waveform, shaped by its volume, fades and
+transitions; a video without sound says **no sound**. To draw it, the editor reads each video's
+sound once from Immich (about the size of Immich's playback copy) and keeps the waveform in this
+browser, so it shows straight away next time. It doesn't read videos over 300 MB, or on a
+connection the browser marks as metered or slow (data saver, mobile data); those clips show their
+level as a line instead, as they do while the waveform loads. Tap the sound to select the clip and
 open the Audio tab. The selected clip's sound has a **knob in each top corner**: drag one inwards to
 add a fade, back to the corner to remove it; double-tap a knob to switch its fade on or off.
 

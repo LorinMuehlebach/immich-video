@@ -24,6 +24,18 @@ push with `git -c credential.helper='!gh auth git-credential' push`, or run `gh 
 
 ### Latest changes
 
+- **Waveforms of the clips' own sound** (2026-12-30): `waveAmplitudes`/`wavePath` in
+  timeline/src/wave.ts (tested; songs use them too) on a square-root scale (quiet phone sound
+  showed as a hairline). `lib/clip-peaks.svelte.ts` reads each video's peaks once
+  (`peaks-reader.ts`, lazy chunk: Mediabunny `AudioSampleSink` over the playback copy, 50/s) and
+  keeps them in IndexedDB `immich-video-peaks` (0..255 per peak; `null` = no sound, tagged "no
+  sound"). **Cost:** reading only the audio isn't possible cheaply: Immich's copies (ffmpeg) and the
+  test files interleave sound packet by packet, so even an exact-range block source read 64 of 97 MB
+  (UrlSource: the whole file); it streams the file once instead (8 MiB requests), one video at a
+  time, held while playing, skipped over 300 MB and on `navigator.connection` saveData / cellular /
+  ≤3g. Checked headless: 6 clips' waves in ~4 s, the next visit from IndexedDB with no reads;
+  saveData reads nothing. Possible next step: collect peaks from the preview's own playback
+  (no extra data). The filmstrip doesn't honour saveData yet.
 - **Phone layout:** the stage's height follows the canvas shape (`--aspect` on `.stage`:
   `min(50dvh, 100vw / aspect + 64px)`), so landscape videos lose the black bars and the tools
   gain ~140 px; under 480 px the time shows its length on a second line (it wrapped into three);

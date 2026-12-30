@@ -17,6 +17,9 @@
   import {
     clipGainAt,
     clipSpans,
+    sourceAt,
+    waveAmplitudes,
+    wavePath,
     cutPoints,
     DEFAULT_FADE,
     overlayLanes,
@@ -60,6 +63,7 @@
   import { thumbnailUrl } from '../api.ts';
   import { PEAKS_PER_SECOND } from '../music.svelte.ts';
   import { filmstrip } from '../filmstrip.svelte.ts';
+  import { clipPeaks, CLIP_PEAKS_PER_SECOND } from '../clip-peaks.svelte.ts';
   import Icon from './Icon.svelte';
   import Slider from './Slider.svelte';
 
@@ -403,6 +407,12 @@
 
   $effect(() => {
     filmstrip.paused = playing;
+    clipPeaks.paused = playing;
+  });
+
+  // The clips' sound: each video's peaks, read once (clip-peaks.svelte.ts).
+  $effect(() => {
+    clipPeaks.want(project.clips.filter((c) => c.kind === 'video' && !missing.has(c.assetId)).map((c) => c.assetId));
   });
 
   // Ask for the frames in range (the latest asked are decoded first).
@@ -627,26 +637,42 @@
    * A song's waveform, shaped by its volume and fades, as an SVG path in a box `points - 1` wide
    * and 2 high (mirrored around the middle). Without the file's peaks: the gain alone.
    */
-  function wavePath(st: Soundtrack, widthPx: number): string {
-    const wave = peaks[soundtrackFileKey(st)];
-    const n = Math.max(2, Math.min(1500, Math.round(widthPx / 2)));
-    const len = soundtrackLength(st);
-    const amp: number[] = [];
-    for (let i = 0; i < n; i++) {
-      const offset = (len * i) / (n - 1);
-      let peak = 0.6;
-      if (wave) {
-        // The loudest peak between this point and the next.
-        const a = Math.floor(((st.in + offset) / SECOND) * PEAKS_PER_SECOND);
-        const b = Math.max(a + 1, Math.floor(((st.in + offset + len / (n - 1)) / SECOND) * PEAKS_PER_SECOND));
-        peak = 0;
-        for (let k = a; k < b && k < wave.length; k++) peak = Math.max(peak, wave[k]!);
-      }
-      amp.push(Math.min(1, peak * soundtrackGainAt(project, st, st.start + offset)) * 0.92);
-    }
-    const top = amp.map((a, i) => `${i},${(1 - a).toFixed(3)}`);
-    const bottom = amp.map((a, i) => `${i},${(1 + a).toFixed(3)}`).reverse();
-    return `M${top.join('L')}L${bottom.join('L')}Z`;
+  function songWave(st: Soundtrack, widthPx: number): string {
+    return wavePath(
+      waveAmplitudes({
+        peaks: peaks[soundtrackFileKey(st)] ?? null,
+        perSecond: PEAKS_PER_SECOND,
+        length: soundtrackLength(st),
+        points: wavePoints(widthPx),
+        sourceAt: (o) => st.in + o,
+        gainAt: (o) => soundtrackGainAt(project, st, st.start + o),
+      }),
+    );
+  }
+
+  /** Points along a wave `widthPx` wide: one per 2 pixels, at most 1500. */
+  const wavePoints = (widthPx: number) => Math.max(2, Math.min(1500, Math.round(widthPx / 2)));
+
+  /**
+   * A clip's own sound from the cut before it to the cut after it, as a wave (like songWave),
+   * shaped by its volume, fades and transitions; null until its video's peaks are known.
+   */
+  function clipWave(i: number, widthPx: number): string | null {
+    const clip = project.clips[i]!;
+    const wave = clipPeaks.peaks[clip.assetId];
+    if (!wave) return null;
+    const span = spans[i]!;
+    const from = span.from - span.start;
+    return wavePath(
+      waveAmplitudes({
+        peaks: wave,
+        perSecond: CLIP_PEAKS_PER_SECOND,
+        length: span.to - span.from,
+        points: wavePoints(widthPx),
+        sourceAt: (o) => sourceAt(clip, from + o),
+        gainAt: (o) => clipGainAt(project, i, from + o),
+      }),
+    );
   }
 
   /**
@@ -935,6 +961,7 @@
         {@const w = Math.max(2, (span.to - span.from) * px)}
         {#if clip.kind === 'video'}
           {@const selected = clip.id === selectedId && !selectedSoundId && !selectedOverlayId}
+          {@const wave = clip.audio.muted ? null : clipWave(i, w)}
           <div
             class="clip-sound"
             class:selected
@@ -949,11 +976,20 @@
             onclick={() => onselectclipsound(clip.id)}
             onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && onselectclipsound(clip.id)}
           >
-            <svg viewBox="0 0 {Math.max(0.001, (span.to - span.from) / SECOND)} 1" preserveAspectRatio="none" aria-hidden="true">
-              <polygon points={envelope(i)} />
-            </svg>
+            {#if wave}
+              <svg class="wave" viewBox="0 0 {wavePoints(w) - 1} 2" preserveAspectRatio="none" aria-hidden="true">
+                <path d={wave} />
+              </svg>
+            {:else}
+              <!-- Until the peaks are known (or for a video too big to read): the level alone. -->
+              <svg viewBox="0 0 {Math.max(0.001, (span.to - span.from) / SECOND)} 1" preserveAspectRatio="none" aria-hidden="true">
+                <polygon points={envelope(i)} />
+              </svg>
+            {/if}
             {#if clip.audio.muted}
               <span class="tag">muted</span>
+            {:else if clipPeaks.silent.has(clip.assetId)}
+              <span class="tag">no sound</span>
             {:else if clip.audio.volume !== 1}
               <span class="tag">{Math.round(clip.audio.volume * 100)} %</span>
             {/if}
@@ -1015,7 +1051,7 @@
           onpointercancel={onDragUp}
         >
           <svg class="wave" viewBox="0 0 {Math.max(1, Math.min(1500, Math.round(w / 2)) - 1)} 2" preserveAspectRatio="none" aria-hidden="true">
-            <path d={wavePath(st, w)} />
+            <path d={songWave(st, w)} />
           </svg>
           {#if audible < len}
             <!-- Past the project's end: not heard. -->
@@ -1380,6 +1416,9 @@
     width: 100%;
     height: 100%;
     pointer-events: none;
+  }
+  .clip-sound .wave path {
+    fill: #4fbf8ab3;
   }
   .clip-sound polygon {
     fill: #4fbf8a99;

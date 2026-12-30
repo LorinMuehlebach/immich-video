@@ -60,7 +60,7 @@ What to check:
 
 - [x] Background music track (a file from the device)
 - [x] Several soundtracks on music lanes: move, trim, split, fade knobs; clip sound lane with fade knobs
-- [ ] Waveforms of the clips' own sound (needs their audio decoded)
+- [x] Waveforms of the clips' own sound (read once per video, kept in the browser)
 - [x] Titles: text and photo overlays (Text tab, handles on the picture, lanes on the timeline,
       9:16 safe-zone guide)
 - [x] Speed changes

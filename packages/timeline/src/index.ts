@@ -12,3 +12,4 @@ export * from './looks.ts';
 export * from './lut.ts';
 export * from './missing.ts';
 export * from './filmstrip.ts';
+export * from './wave.ts';

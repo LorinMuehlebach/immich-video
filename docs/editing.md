@@ -16,7 +16,7 @@ From top to bottom the timeline shows:
   seconds; zoomed in, they show each moment exactly where the video allows it (Immich's copies
   only have a whole picture every few seconds, the frames in between are decoded from it). The
   strip waits while the video plays;
-- **each clip's own sound,** drawn as its level, with its fades ([Sound and music](sound.md));
+- **each clip's own sound,** drawn as its waveform, with its fades ([Sound and music](sound.md));
 - **the music lanes,** with the songs you added.
 
 ## Clips
